@@ -172,7 +172,7 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     forras_sorok_szama = len(adat_sorok) + 1
     sor_osszesen = forras_sorok_szama + 1
     sor_szkt = forras_sorok_szama + 2
-    teljes_szkt = szallitasi_keret + banki_dij
+    teljes_szallitasi_keret = szallitasi_keret + banki_dij
 
     sarga = PatternFill(start_color="FFFF99", end_color="FFFF99", fill_type="solid")
     zold = PatternFill(start_color="C6EFCE", end_color="C6EFCE", fill_type="solid")
@@ -211,7 +211,6 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
 
         for oszlop in egesz_oszlopok:
             ws[f"{oszlop}{i}"].number_format = egesz_formatum
-        # Ha forintos az egységár (H), az is legyen egész számra formázva
         if sor.get('penznem', 'EUR') == 'HUF':
             ws[f"H{i}"] = round(sor['price'])
             ws[f"H{i}"].number_format = egesz_formatum
@@ -233,7 +232,7 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
         for oszlop in ["C", "D", "J", "O", "Q"]:
             ws[f"{oszlop}{r_sum}"].number_format = egesz_formatum
 
-    # 2. MUNKALAP: HAVI KATEGÓRIA ÖSSZESÍTŐ (TIZEDESJEGYEK NÉLKÜL)
+    # 2. MUNKALAP: HAVI KATEGÓRIA ÖSSZESÍTŐ
     ws_kat = wb.create_sheet(title="Kategoria_Osszesito")
     ws_kat.append(["Hónap", "Kategória", "Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"])
     for cell in ws_kat[1]:
@@ -269,6 +268,10 @@ st.title("🌷 Virág Rendelés & Készlet App")
 
 if "osszes_tetel" not in st.session_state:
     st.session_state["osszes_tetel"] = []
+if "feldolgozott_fajlok" not in st.session_state:
+    st.session_state["feldolgozott_fajlok"] = set()
+if "alap_szkt" not in st.session_state:
+    st.session_state["alap_szkt"] = 0
 
 with st.sidebar:
     st.header("⚙️ Beállítások")
@@ -280,22 +283,16 @@ with st.sidebar:
     )
     sablon_feltoltve = st.file_uploader("Saját sablon.xlsx (opcionális)", type=["xlsx"])
 
-# 1. LÉPÉS: CIB ÁRFOLYAM ÉS KÖLTSÉGEK
-st.subheader("1. Árfolyam és Szállítási Költségek")
+# 1. LÉPÉS: CIB ÁRFOLYAM (ELŐSZÖR CSAK AZ ÁRFOLYAM)
+st.subheader("1. Napi CIB EUR Árfolyam")
 if "cib_fx" not in st.session_state:
     with st.spinner("CIB Lakossági deviza eladási árfolyam lekérése..."):
         fx = leker_cib_tipus_eladasi("FX")
         st.session_state["cib_fx"] = fx if fx else 378.0
 
-col1, col2, col3 = st.columns(3)
-with col1:
-    eur_arfolyam = st.number_input("CIB EUR Eladási (Ft)", value=float(st.session_state["cib_fx"]), step=0.1, format="%.2f")
-with col2:
-    alap_szkt = st.number_input("Szállítási költség - SZKT (Ft)", value=0, step=1000)
-with col3:
-    banki_dij = st.number_input("Banki átutalási díj (Ft)", value=0, step=500)
+eur_arfolyam = st.number_input("CIB EUR Eladási árfolyam (Ft)", value=float(st.session_state["cib_fx"]), step=0.1, format="%.2f")
 
-# 2. LÉPÉS: ADATFORRÁSOK HOZZÁADÁSA
+# 2. LÉPÉS: SZÁMLÁK ÉS LISTÁK HOZZÁADÁSA (DUPLÁZÁS VÉDELEMMEL)
 st.subheader("2. Számlák és Listák Hozzáadása")
 tab1, tab2, tab3 = st.tabs(["📁 Külföldi XLS / XLSX egyesítés", "📸 Számlafotó beolvasása (AI)", "✍️ Kézi tétel hozzáadása"])
 
@@ -304,7 +301,13 @@ with tab1:
     if st.button("XLS tételek beolvasása a listába", type="primary") and xls_fajlok:
         transport_eur = 0.0
         uj_db = 0
+        kihagyott_fajlok = []
         for f in xls_fajlok:
+            fajl_azonosito = f"{f.name}_{f.size}"
+            if fajl_azonosito in st.session_state["feldolgozott_fajlok"]:
+                kihagyott_fajlok.append(f.name)
+                continue
+
             df = pd.read_excel(f, sheet_name=0, header=None)
             fejlec = []
             fejlec_idx = 0
@@ -350,9 +353,16 @@ with tab1:
                     "kategoria": meghataroz_kategoria(nev)
                 })
                 uj_db += 1
+            st.session_state["feldolgozott_fajlok"].add(fajl_azonosito)
+
+        if kihagyott_fajlok:
+            st.warning(f"Ezek a fájlok már be voltak olvasva, ezért nem dupláztam őket: {', '.join(kihagyott_fajlok)}")
         if transport_eur > 0:
-            st.info(f"Talált Transport tétel: {transport_eur:g} EUR = {round(transport_eur * eur_arfolyam):,} Ft (Írd be fent az SZKT mezőbe!)")
-        st.success(f"{uj_db} külföldi tétel hozzáadva!")
+            kalk_szkt = int(round(transport_eur * eur_arfolyam))
+            st.session_state["alap_szkt"] += kalk_szkt
+            st.info(f"Talált Transport tétel ({transport_eur:g} EUR = {kalk_szkt:,} Ft) automatikusan hozzáadva lent a Szállítási költséghez!")
+        if uj_db > 0:
+            st.success(f"{uj_db} új külföldi tétel hozzáadva!")
 
 with tab2:
     kepek = st.file_uploader("Fotózd le vagy töltsd fel a számlákat", type=["jpg", "jpeg", "png", "webp"], accept_multiple_files=True)
@@ -362,26 +372,48 @@ with tab2:
         elif not kepek:
             st.warning("Tölts fel legalább egy képet!")
         else:
-            with st.spinner("Számlák elemzése és tételek kinyerése..."):
-                try:
-                    pil_kepek = [Image.open(k) for k in kepek]
-                    kinyert = ai_szamla_beolvasas(gemini_kulcs, pil_kepek)
-                    for t in kinyert:
-                        nev = t.get("Terméknév", "Ismeretlen")
-                        st.session_state["osszes_tetel"].append({
-                            "num": float(t.get("Mennyiség", 1)),
-                            "pieces": 1.0,
-                            "name": nev,
-                            "pot": 0,
-                            "price": float(t.get("Egységár", 0)),
-                            "penznem": t.get("Pénznem", "HUF"),
-                            "afa": float(t.get("ÁFA_szorzó", 1.27)),
-                            "suly": float(t.get("Egységár", 0)) if t.get("Pénznem") == "EUR" else 0.0,
-                            "kategoria": meghataroz_kategoria(nev)
-                        })
-                    st.success(f"{len(kinyert)} tétel sikeresen kiolvasva a fotókról!")
-                except Exception as e:
-                    st.error(f"Hiba a képbeolvasásnál: {e}")
+            uj_kepek = []
+            kihagyott_kepek = []
+            for k in kepek:
+                k_id = f"{k.name}_{k.size}"
+                if k_id in st.session_state["feldolgozott_fajlok"]:
+                    kihagyott_kepek.append(k.name)
+                else:
+                    uj_kepek.append((k, k_id))
+
+            if kihagyott_kepek:
+                st.warning(f"Ezek a fotók már ki voltak olvasva, nem dupláztam őket: {', '.join(kihagyott_kepek)}")
+
+            if uj_kepek:
+                with st.spinner("Számlák elemzése és tételek kinyerése..."):
+                    try:
+                        pil_kepek = [Image.open(k[0]) for k in uj_kepek]
+                        kinyert = ai_szamla_beolvasas(gemini_kulcs, pil_kepek)
+                        for t in kinyert:
+                            nev = t.get("Terméknév", "Ismeretlen")
+                            menny = float(t.get("Mennyiség", 1))
+                            ar = float(t.get("Egységár", 0))
+                            penz = t.get("Pénznem", "HUF")
+                            if "transport" in nev.lower():
+                                szkt_plusz = int(round(menny * ar * (eur_arfolyam if penz == "EUR" else 1.0)))
+                                st.session_state["alap_szkt"] += szkt_plusz
+                                continue
+                            st.session_state["osszes_tetel"].append({
+                                "num": menny,
+                                "pieces": 1.0,
+                                "name": nev,
+                                "pot": 0,
+                                "price": ar,
+                                "penznem": penz,
+                                "afa": float(t.get("ÁFA_szorzó", 1.27)),
+                                "suly": ar if penz == "EUR" else 0.0,
+                                "kategoria": meghataroz_kategoria(nev)
+                            })
+                        for _, k_id in uj_kepek:
+                            st.session_state["feldolgozott_fajlok"].add(k_id)
+                        st.success(f"{len(kinyert)} tétel sikeresen kiolvasva a fotókról!")
+                    except Exception as e:
+                        st.error(f"Hiba a képbeolvasásnál: {e}")
 
 with tab3:
     c_nev, c_db, c_ar, c_penz, c_afa = st.columns([3, 1, 2, 1, 1])
@@ -409,15 +441,28 @@ with tab3:
         })
         st.success(f"{k_nev} hozzáadva!")
 
-# 3. LÉPÉS: SZERKESZTHETŐ LISTA, HAVI KATEGÓRIA ÖSSZESÍTÉS ÉS LETÖLTÉS
+# 3. LÉPÉS: SZÁLLÍTÁSI KÖLTSÉG ÉS BANKI DÍJ MEGADÁSA (A TÉTELEK UTÁN!)
 if st.session_state["osszes_tetel"]:
     st.divider()
-    st.subheader("3. Összesített Lista & Kategória Ellenőrzés")
+    st.subheader("3. Szállítási költség (SZKT) és Banki díj")
+    col_sz1, col_sz2 = st.columns(2)
+    with col_sz1:
+        alap_szkt = st.number_input(
+            "Szállítási költség - SZKT (Ft)",
+            value=int(st.session_state["alap_szkt"]),
+            step=1000
+        )
+        st.session_state["alap_szkt"] = alap_szkt
+    with col_sz2:
+        banki_dij = st.number_input("Banki átutalási díj (Ft)", value=0, step=500)
+
+    # 4. LÉPÉS: SZERKESZTHETŐ LISTA, HAVI KATEGÓRIA ÖSSZESÍTÉS ÉS LETÖLTÉS
+    st.subheader("4. Összesített Lista & Kategória Ellenőrzés")
     df_lista = pd.DataFrame(st.session_state["osszes_tetel"])
     szerkesztett_df = st.data_editor(
         df_lista[["name", "kategoria", "num", "pieces", "price", "penznem", "afa", "suly"]],
         num_rows="dynamic",
-        use_container_width=True
+        width="stretch"
     )
 
     st.subheader("📊 Havi Kategória Összesítő (Előnézet)")
@@ -430,7 +475,7 @@ if st.session_state["osszes_tetel"]:
         Bekerulesi_Ertek_Ft=("Beker_Ft", "sum")
     )
     kat_tabla["Becsult_Haszon_30_szazalek"] = (kat_tabla["Bekerulesi_Ertek_Ft"] * 0.30).round().astype(int)
-    st.dataframe(kat_tabla, use_container_width=True)
+    st.dataframe(kat_tabla, width="stretch")
 
     col_dl, col_clr = st.columns([2, 1])
     with col_dl:
@@ -442,9 +487,11 @@ if st.session_state["osszes_tetel"]:
             file_name=f"virag_kalkulacio_{datetime.now().strftime('%Y_%m_%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             type="primary",
-            use_container_width=True
+            width="stretch"
         )
     with col_clr:
-        if st.button("🗑️ Lista törlése", use_container_width=True):
+        if st.button("🗑️ Új lista indítása (Törlés)", width="stretch"):
             st.session_state["osszes_tetel"] = []
+            st.session_state["feldolgozott_fajlok"] = set()
+            st.session_state["alap_szkt"] = 0
             st.rerun()
