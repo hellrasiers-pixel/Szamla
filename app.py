@@ -8,6 +8,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill, Font
@@ -501,20 +502,44 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA
+    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA (TELJES HOSSZÚSÁGBAN)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
     
-    st.text_area("Előnézet (itt még bele is írhatsz küldés előtt):", value=viber_szoveg, height=200)
+    vegso_viber_szoveg = st.text_area("Előnézet (itt még bele is írhatsz küldés előtt):", value=viber_szoveg, height=220)
     
-    viber_url = f"viber://forward?text={urllib.parse.quote(viber_szoveg)}"
-    st.link_button(
-        label="🟣 Megnyitás Viberben (Csoport kiválasztása)",
-        url=viber_url,
-        type="primary",
-        use_container_width=True
-    )
+    # Vágólapra másolás + Viber megnyitása (így hosszú listánál sem vágja el az Android!)
+    szoveg_json = json.dumps(vegso_viber_szoveg)
+    html_gomb = f"""
+    <button onclick="masolEsMegnyit()" style="
+        width: 100%;
+        background-color: #7360f2;
+        color: white;
+        border: none;
+        padding: 14px 20px;
+        font-size: 16px;
+        font-weight: bold;
+        border-radius: 8px;
+        cursor: pointer;
+    ">🟣 Teljes árlista másolása és Viber megnyitása</button>
+    <p id="statusz" style="color: #2e7d32; font-family: sans-serif; font-size: 14px; margin-top: 8px; text-align: center;"></p>
+    <script>
+    function masolEsMegnyit() {{
+        const szoveg = {szoveg_json};
+        navigator.clipboard.writeText(szoveg).then(function() {{
+            document.getElementById("statusz").innerText = "✅ A teljes árlista a vágólapon! A Viberben csak nyomj a Beillesztésre (Paste)!";
+            setTimeout(function() {{
+                window.top.location.href = "viber://forward?text=" + encodeURIComponent(szoveg.substring(0, 180));
+            }}, 400);
+        }}, function() {{
+            window.top.location.href = "viber://forward?text=" + encodeURIComponent(szoveg);
+        }});
+    }}
+    </script>
+    """
+    components.html(html_gomb, height=95)
+    st.caption("💡 Tipp: Az Android a linkben küldött szöveget 200 karakternél levágja, ezért ez a gomb a **teljes listát a vágólapra másolja**, és megnyitja a Vibert – ott a csoportban csak nyomj rá a **Beillesztés** gombra!")
 
     st.subheader("📊 Havi Kategória Összesítő (Előnézet)")
     szerkesztett_df["Ossz_db"] = (szerkesztett_df["num"] * szerkesztett_df["pieces"]).round().astype(int)
