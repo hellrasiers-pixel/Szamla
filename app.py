@@ -100,7 +100,6 @@ def szamra_konvertal(ertek):
 
 def ai_szamla_beolvasas(api_kulcs, kepek_lista):
     genai.configure(api_key=api_kulcs)
-    model = genai.GenerativeModel("gemini-2.5-flash")
     prompt = """
     Olvasd ki a mellékelt számlafotó(k)ról vagy kézzel írott jegyzetekről az összes növény/áru tételt!
     Add vissza az eredményt KIZÁRÓLAG érvényes JSON listaként (markdown jelölések nélkül), az alábbi mezőkkel minden tételhez:
@@ -122,7 +121,23 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
     tartalom = [prompt]
     for img in kepek_lista:
         tartalom.append(img)
-    valasz = model.generate_content(tartalom)
+
+    # Próbáljuk az újabb modelleket sorban, hogy soha ne akadjon el 404-es hibával
+    modellek = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    utolso_hiba = None
+    valasz = None
+    for m_nev in modellek:
+        try:
+            model = genai.GenerativeModel(m_nev)
+            valasz = model.generate_content(tartalom)
+            break
+        except Exception as e:
+            utolso_hiba = e
+            continue
+
+    if valasz is None:
+        raise utolso_hiba
+
     szoveg = valasz.text.strip()
     szoveg = re.sub(r'^```json\s*', '', szoveg)
     szoveg = re.sub(r'\s*```$', '', szoveg)
@@ -240,7 +255,6 @@ st.title("🌷 Virág Rendelés & Készlet App")
 if "osszes_tetel" not in st.session_state:
     st.session_state["osszes_tetel"] = []
 
-# Oldalsáv: API kulcs és Sablon feltöltés
 with st.sidebar:
     st.header("⚙️ Beállítások")
     gemini_kulcs = st.text_input(
@@ -266,7 +280,7 @@ with col2:
 with col3:
     banki_dij = st.number_input("Banki átutalási díj (Ft)", value=0, step=500)
 
-# 2. LÉPÉS: ADATFORRÁSOK HOZZÁADÁSA (XLS ÉS SZÁMLAFOTÓK EGYBEN)
+# 2. LÉPÉS: ADATFORRÁSOK HOZZÁADÁSA
 st.subheader("2. Számlák és Listák Hozzáadása")
 tab1, tab2, tab3 = st.tabs(["📁 Külföldi XLS / XLSX egyesítés", "📸 Számlafotó beolvasása (AI)", "✍️ Kézi tétel hozzáadása"])
 
@@ -391,7 +405,6 @@ if st.session_state["osszes_tetel"]:
         use_container_width=True
     )
 
-    # Kategória összesítő előnézet a telefonon
     st.subheader("📊 Havi Kategória Összesítő (Előnézet)")
     szerkesztett_df["Ossz_db"] = szerkesztett_df["num"] * szerkesztett_df["pieces"]
     szerkesztett_df["Beker_Ft"] = szerkesztett_df.apply(
