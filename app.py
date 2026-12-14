@@ -122,7 +122,6 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
     for img in kepek_lista:
         tartalom.append(img)
 
-    # Próbáljuk az újabb modelleket sorban, hogy soha ne akadjon el 404-es hibával
     modellek = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     utolso_hiba = None
     valasz = None
@@ -179,14 +178,17 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     zold = PatternFill(start_color="C6EFCE", end_color="C6EFCE", fill_type="solid")
     kek = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
 
+    egesz_formatum = "#,##0"
+    egesz_oszlopok = ["A", "B", "D", "E", "I", "J", "K", "L", "M", "O", "P", "Q"]
+
     for idx, sor in enumerate(adat_sorok):
         i = idx + 2
         arfolyam_szorzo = eur_arfolyam if sor.get('penznem', 'EUR') == 'EUR' else 1.0
         afa_szorzo = sor.get('afa', 1.27)
         suly = sor.get('suly', sor['price'] if sor.get('penznem', 'EUR') == 'EUR' else 0.0)
 
-        ws[f"A{i}"] = sor['num']
-        ws[f"B{i}"] = sor['pieces']
+        ws[f"A{i}"] = round(sor['num'])
+        ws[f"B{i}"] = round(sor['pieces'])
         ws[f"C{i}"] = sor['name']
         ws[f"N{i}"] = sor['name']
         ws[f"E{i}"] = sor.get('pot', 0)
@@ -195,17 +197,24 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
         ws[f"H{i}"] = sor['price']
 
         ws[f"D{i}"] = f"=A{i}*B{i}"
-        ws[f"I{i}"] = f"=H{i}*{arfolyam_szorzo}*G{i}"
-        ws[f"J{i}"] = f"=I{i}*D{i}"
-        ws[f"K{i}"] = f'=IF(LEN(O{i})>0,O{i},IF($O${sor_osszesen}>0,($O${sor_szkt}/$O${sor_osszesen})*F{i},0))'
-        ws[f"L{i}"] = f"=I{i}+K{i}"
-        ws[f"M{i}"] = f"=L{i}*1.3"
-        ws[f"P{i}"] = f"=K{i}*D{i}"
-        ws[f"Q{i}"] = f"=(M{i}-L{i})*D{i}"
+        ws[f"I{i}"] = f"=ROUND(H{i}*{arfolyam_szorzo}*G{i}, 0)"
+        ws[f"J{i}"] = f"=ROUND(I{i}*D{i}, 0)"
+        ws[f"K{i}"] = f'=ROUND(IF(LEN(O{i})>0,O{i},IF($O${sor_osszesen}>0,($O${sor_szkt}/$O${sor_osszesen})*F{i},0)), 0)'
+        ws[f"L{i}"] = f"=ROUND(I{i}+K{i}, 0)"
+        ws[f"M{i}"] = f"=ROUND(L{i}*1.3, 0)"
+        ws[f"P{i}"] = f"=ROUND(K{i}*D{i}, 0)"
+        ws[f"Q{i}"] = f"=ROUND((M{i}-L{i})*D{i}, 0)"
 
         ws[f"I{i}"].fill = sarga
         ws[f"L{i}"].fill = zold
         ws[f"M{i}"].fill = kek
+
+        for oszlop in egesz_oszlopok:
+            ws[f"{oszlop}{i}"].number_format = egesz_formatum
+        # Ha forintos az egységár (H), az is legyen egész számra formázva
+        if sor.get('penznem', 'EUR') == 'HUF':
+            ws[f"H{i}"] = round(sor['price'])
+            ws[f"H{i}"].number_format = egesz_formatum
 
     ws[f"B{sor_osszesen}"] = "Összesen:"
     ws[f"D{sor_osszesen}"] = f"=SUM(D2:D{forras_sorok_szama})"
@@ -214,13 +223,17 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     ws[f"Q{sor_osszesen}"] = f"=SUM(Q2:Q{forras_sorok_szama})"
 
     ws[f"A{sor_szkt}"] = "SZKT"
-    ws[f"D{sor_szkt}"] = teljes_szkt
+    ws[f"D{sor_szkt}"] = round(teljes_szallitasi_keret)
     if banki_dij > 0:
-        ws[f"E{sor_szkt}"] = f"(SZKT: {szallitasi_keret} Ft + Bank: {banki_dij} Ft)"
-    ws[f"C{sor_szkt}"] = f"=D{sor_szkt}/D{sor_osszesen}"
-    ws[f"O{sor_szkt}"] = f'=D{sor_szkt}-SUMPRODUCT(O2:O{forras_sorok_szama},D2:D{forras_sorok_szama})'
+        ws[f"E{sor_szkt}"] = f"(SZKT: {round(szallitasi_keret)} Ft + Bank: {round(banki_dij)} Ft)"
+    ws[f"C{sor_szkt}"] = f"=ROUND(D{sor_szkt}/D{sor_osszesen}, 0)"
+    ws[f"O{sor_szkt}"] = f'=ROUND(D{sor_szkt}-SUMPRODUCT(O2:O{forras_sorok_szama},D2:D{forras_sorok_szama}), 0)'
 
-    # 2. MUNKALAP: HAVI KATEGÓRIA ÖSSZESÍTŐ
+    for r_sum in [sor_osszesen, sor_szkt]:
+        for oszlop in ["C", "D", "J", "O", "Q"]:
+            ws[f"{oszlop}{r_sum}"].number_format = egesz_formatum
+
+    # 2. MUNKALAP: HAVI KATEGÓRIA ÖSSZESÍTŐ (TIZEDESJEGYEK NÉLKÜL)
     ws_kat = wb.create_sheet(title="Kategoria_Osszesito")
     ws_kat.append(["Hónap", "Kategória", "Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"])
     for cell in ws_kat[1]:
@@ -230,19 +243,21 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     kat_osszesites = {}
     for sor in adat_sorok:
         kat = meghataroz_kategoria(sor['name'])
-        db = sor['num'] * sor['pieces']
+        db = round(sor['num'] * sor['pieces'])
         arfolyam_szorzo = eur_arfolyam if sor.get('penznem', 'EUR') == 'EUR' else 1.0
-        brutto_egyseg = sor['price'] * arfolyam_szorzo * sor.get('afa', 1.27)
+        brutto_egyseg = round(sor['price'] * arfolyam_szorzo * sor.get('afa', 1.27))
         beker = brutto_egyseg * db
-        haszon = beker * 0.30
+        haszon = round(beker * 0.30)
         if kat not in kat_osszesites:
-            kat_osszesites[kat] = {"db": 0, "beker": 0.0, "haszon": 0.0}
+            kat_osszesites[kat] = {"db": 0, "beker": 0, "haszon": 0}
         kat_osszesites[kat]["db"] += db
         kat_osszesites[kat]["beker"] += beker
         kat_osszesites[kat]["haszon"] += haszon
 
-    for kat, ertekek in sorted(kat_osszesites.items()):
-        ws_kat.append([aktualis_honap, kat, ertekek["db"], round(ertekek["beker"]), round(ertekek["haszon"])])
+    for r_idx, (kat, ertekek) in enumerate(sorted(kat_osszesites.items()), start=2):
+        ws_kat.append([aktualis_honap, kat, int(ertekek["db"]), int(round(ertekek["beker"])), int(round(ertekek["haszon"]))])
+        for c_idx in [3, 4, 5]:
+            ws_kat.cell(row=r_idx, column=c_idx).number_format = egesz_formatum
 
     output = io.BytesIO()
     wb.save(output)
@@ -406,15 +421,15 @@ if st.session_state["osszes_tetel"]:
     )
 
     st.subheader("📊 Havi Kategória Összesítő (Előnézet)")
-    szerkesztett_df["Ossz_db"] = szerkesztett_df["num"] * szerkesztett_df["pieces"]
+    szerkesztett_df["Ossz_db"] = (szerkesztett_df["num"] * szerkesztett_df["pieces"]).round().astype(int)
     szerkesztett_df["Beker_Ft"] = szerkesztett_df.apply(
-        lambda r: r["price"] * (eur_arfolyam if r["penznem"] == "EUR" else 1.0) * r["afa"] * r["Ossz_db"], axis=1
-    )
+        lambda r: round(r["price"] * (eur_arfolyam if r["penznem"] == "EUR" else 1.0) * r["afa"]) * r["Ossz_db"], axis=1
+    ).astype(int)
     kat_tabla = szerkesztett_df.groupby("kategoria", as_index=False).agg(
         Darabszam=("Ossz_db", "sum"),
         Bekerulesi_Ertek_Ft=("Beker_Ft", "sum")
     )
-    kat_tabla["Becsult_Haszon_30_szazalek"] = kat_tabla["Bekerulesi_Ertek_Ft"] * 0.30
+    kat_tabla["Becsult_Haszon_30_szazalek"] = (kat_tabla["Bekerulesi_Ertek_Ft"] * 0.30).round().astype(int)
     st.dataframe(kat_tabla, use_container_width=True)
 
     col_dl, col_clr = st.columns([2, 1])
