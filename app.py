@@ -2,6 +2,7 @@ import io
 import os
 import re
 import json
+import urllib.parse
 from datetime import datetime, timedelta
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -141,6 +142,39 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
     szoveg = re.sub(r'^```json\s*', '', szoveg)
     szoveg = re.sub(r'\s*```$', '', szoveg)
     return json.loads(szoveg)
+
+def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, mutassa_db=True):
+    teljes_szkt = szallitasi_keret + banki_dij
+    osszes_sulyozott_db = 0.0
+    for s in adat_sorok:
+        db = round(s['num'] * s['pieces'])
+        suly = s.get('suly', s['price'] if s.get('penznem', 'EUR') == 'EUR' else 0.0)
+        osszes_sulyozott_db += db * suly
+
+    ma_str = datetime.now().strftime("%Y.%m.%d.")
+    sorok = [f"🌷 *Friss árlista ({ma_str})* 🌷", ""]
+
+    rendezett = sorted(adat_sorok, key=lambda x: str(x['name']).lower())
+    for s in rendezett:
+        db = round(s['num'] * s['pieces'])
+        arfolyam_szorzo = eur_arfolyam if s.get('penznem', 'EUR') == 'EUR' else 1.0
+        afa_szorzo = s.get('afa', 1.27)
+        suly = s.get('suly', s['price'] if s.get('penznem', 'EUR') == 'EUR' else 0.0)
+
+        beszer_brutto = round(s['price'] * arfolyam_szorzo * afa_szorzo)
+        szall_egyseg = round((teljes_szkt / osszes_sulyozott_db) * suly) if osszes_sulyozott_db > 0 else 0
+        szall_ar = beszer_brutto + szall_egyseg
+        elad_ar = round(szall_ar * 1.3)
+
+        ar_formazva = f"{elad_ar:,}".replace(",", " ")
+        if mutassa_db:
+            sorok.append(f"• *{s['name']}* ({db} db) – *{ar_formazva} Ft/db*")
+        else:
+            sorok.append(f"• *{s['name']}* – *{ar_formazva} Ft/db*")
+
+    sorok.append("")
+    sorok.append("📩 Rendelésedet írd meg itt üzenetben!")
+    return "\n".join(sorok)
 
 def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_file=None):
     if sablon_file is not None:
@@ -283,7 +317,7 @@ with st.sidebar:
     )
     sablon_feltoltve = st.file_uploader("Saját sablon.xlsx (opcionális)", type=["xlsx"])
 
-# 1. LÉPÉS: CIB ÁRFOLYAM (ELŐSZÖR CSAK AZ ÁRFOLYAM)
+# 1. LÉPÉS: CIB ÁRFOLYAM
 st.subheader("1. Napi CIB EUR Árfolyam")
 if "cib_fx" not in st.session_state:
     with st.spinner("CIB Lakossági deviza eladási árfolyam lekérése..."):
@@ -292,7 +326,7 @@ if "cib_fx" not in st.session_state:
 
 eur_arfolyam = st.number_input("CIB EUR Eladási árfolyam (Ft)", value=float(st.session_state["cib_fx"]), step=0.1, format="%.2f")
 
-# 2. LÉPÉS: SZÁMLÁK ÉS LISTÁK HOZZÁADÁSA (DUPLÁZÁS VÉDELEMMEL)
+# 2. LÉPÉS: SZÁMLÁK ÉS LISTÁK HOZZÁADÁSA
 st.subheader("2. Számlák és Listák Hozzáadása")
 tab1, tab2, tab3 = st.tabs(["📁 Külföldi XLS / XLSX egyesítés", "📸 Számlafotó beolvasása (AI)", "✍️ Kézi tétel hozzáadása"])
 
@@ -441,7 +475,7 @@ with tab3:
         })
         st.success(f"{k_nev} hozzáadva!")
 
-# 3. LÉPÉS: SZÁLLÍTÁSI KÖLTSÉG ÉS BANKI DÍJ MEGADÁSA (A TÉTELEK UTÁN!)
+# 3. LÉPÉS: SZÁLLÍTÁSI KÖLTSÉG ÉS BANKI DÍJ MEGADÁSA
 if st.session_state["osszes_tetel"]:
     st.divider()
     st.subheader("3. Szállítási költség (SZKT) és Banki díj")
@@ -465,6 +499,23 @@ if st.session_state["osszes_tetel"]:
         width="stretch"
     )
 
+    vegleges_sorok = szerkesztett_df.to_dict(orient="records")
+
+    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA
+    st.subheader("📲 Viber Árlista Küldése a Csoportba")
+    mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
+    viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
+    
+    st.text_area("Előnézet (itt még bele is írhatsz küldés előtt):", value=viber_szoveg, height=200)
+    
+    viber_url = f"viber://forward?text={urllib.parse.quote(viber_szoveg)}"
+    st.link_button(
+        label="🟣 Megnyitás Viberben (Csoport kiválasztása)",
+        url=viber_url,
+        type="primary",
+        use_container_width=True
+    )
+
     st.subheader("📊 Havi Kategória Összesítő (Előnézet)")
     szerkesztett_df["Ossz_db"] = (szerkesztett_df["num"] * szerkesztett_df["pieces"]).round().astype(int)
     szerkesztett_df["Beker_Ft"] = szerkesztett_df.apply(
@@ -479,14 +530,13 @@ if st.session_state["osszes_tetel"]:
 
     col_dl, col_clr = st.columns([2, 1])
     with col_dl:
-        vegleges_sorok = szerkesztett_df.to_dict(orient="records")
         excel_bytes = general_excel(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, sablon_feltoltve)
         st.download_button(
             label="📥 Kész Excel letöltése (Kalkuláció + Kategória összesítő)",
             data=excel_bytes,
             file_name=f"virag_kalkulacio_{datetime.now().strftime('%Y_%m_%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            type="primary",
+            type="secondary",
             width="stretch"
         )
     with col_clr:
