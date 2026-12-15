@@ -502,7 +502,7 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA (VISSZAÁLLÍTOTT MŰKÖDŐ VIBER GOMB!)
+    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
@@ -526,11 +526,9 @@ if st.session_state["osszes_tetel"]:
             st.session_state["viber_egyedi_szoveg"] = vegso_viber_szoveg
             st.success("Frissítve!")
 
-    st.caption("👇 **1. lépés:** Koppints a doboz jobb felső sarkában a **Másolás (két kis lap) ikonra**!  
-👇 **2. lépés:** Nyomj a lila **Megnyitás Viberben** gombra, és a csoportban nyomj a **Beillesztés** gombra!")
+    st.caption("👇 1. lépés: Koppints a doboz jobb felső sarkában a Másolás (két kis lap) ikonra! | 2. lépés: Nyomj a lila Megnyitás Viberben gombra, és a csoportban nyomj a Beillesztés gombra!")
     st.code(vegso_viber_szoveg, language=None)
 
-    # Visszaállítva a pontosan az a viber://forward link, ami nálad megnyitotta a Vibert!
     viber_link = f"viber://forward?text={urllib.parse.quote(' ')}"
     st.link_button(
         label="🟣 Megnyitás Viberben (Csoport kiválasztása)",
