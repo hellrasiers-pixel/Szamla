@@ -122,7 +122,6 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
     """
     tartalom = [prompt]
     for img in kepek_lista:
-        # Nagy méretű telefonos képek átméretezése a gyorsabb és stabilabb feldolgozáshoz
         img_copy = img.copy()
         img_copy.thumbnail((1600, 1600))
         tartalom.append(img_copy)
@@ -148,13 +147,11 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
     szoveg = valasz.text.strip()
     szoveg = re.sub(r'^```json\s*', '', szoveg)
     szoveg = re.sub(r'\s*```$', '', szoveg)
-    # JSON tömb kinyerése, ha bármi extra szöveg maradt körülötte
     start_idx = szoveg.find("[")
     end_idx = szoveg.rfind("]")
     if start_idx != -1 and end_idx != -1:
         szoveg = szoveg[start_idx:end_idx + 1]
 
-    # strict=False engedi a JSON-on belüli esetleges vezérlőkaraktereket (pl. nyers sortörés)
     return json.loads(szoveg, strict=False)
 
 def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, mutassa_db=True):
@@ -516,32 +513,31 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA
+    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (EGYETLEN DOBOZ + VIBER GOMB)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
 
-    if "viber_egyedi_szoveg" not in st.session_state or st.session_state.get("utolso_alap_viber") != alap_viber_szoveg:
+    if st.session_state.get("utolso_alap_viber") != alap_viber_szoveg:
         st.session_state["viber_egyedi_szoveg"] = alap_viber_szoveg
         st.session_state["utolso_alap_viber"] = alap_viber_szoveg
+        st.session_state["viber_editor"] = alap_viber_szoveg
 
-    col_v_text, col_v_btn = st.columns([3, 1])
-    with col_v_text:
+    # Egyetlen letisztult másolható doboz (jobb felső sarkában beépített Másolás ikonnal)
+    st.code(st.session_state["viber_egyedi_szoveg"], language=None)
+
+    # Opcionális szerkesztés lenyitható fülben, hogy alapból ne duplázza a felületet
+    with st.expander("✏️ Árlista szövegének módosítása küldés előtt"):
         vegso_viber_szoveg = st.text_area(
-            "Előnézet (itt még bele is írhatsz küldés előtt):",
+            "Szöveg szerkesztése:",
             value=st.session_state["viber_egyedi_szoveg"],
-            height=220,
-            key="viber_editor"
+            height=200,
+            key="viber_editor",
+            label_visibility="collapsed"
         )
-    with col_v_btn:
-        st.write("")
-        st.write("")
-        if st.button("✅ Szerkesztés frissítése", type="secondary", width="stretch"):
+        if st.button("✅ Módosítások alkalmazása", type="secondary", width="stretch"):
             st.session_state["viber_egyedi_szoveg"] = vegso_viber_szoveg
-            st.success("Frissítve!")
-
-    st.caption("👇 1. lépés: Koppints a doboz jobb felső sarkában a Másolás (két kis lap) ikonra! | 2. lépés: Nyomj a lila Megnyitás Viberben gombra, és a csoportban nyomj a Beillesztés gombra!")
-    st.code(vegso_viber_szoveg, language=None)
+            st.rerun()
 
     viber_link = f"viber://forward?text={urllib.parse.quote(' ')}"
     st.link_button(
