@@ -164,7 +164,10 @@ def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, 
         osszes_sulyozott_db += db * suly
 
     ma_str = datetime.now().strftime("%Y.%m.%d.")
-    sorok = [f"🌷 *Friss árlista ({ma_str})* 🌷", ""]
+    sorok = [f"🌷 *FRISS ÁRLISTA ({ma_str})* 🌷", ""]
+
+    # Nem törhető szóköz ( ), hogy a Viber mobilon SOHA ne törje ketté az árat vagy a darabszámot!
+    nbsp = " "
 
     rendezett = sorted(adat_sorok, key=lambda x: str(x['name']).lower())
     for s in rendezett:
@@ -178,14 +181,18 @@ def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, 
         szall_ar = beszer_brutto + szall_egyseg
         elad_ar = round(szall_ar * 1.3)
 
-        ar_formazva = f"{elad_ar:,}".replace(",", " ")
+        # Ezres elválasztó és "Ft/db" összekötése nem törhető szóközzel
+        ar_formazva = f"{elad_ar:,}".replace(",", nbsp)
+        ar_blokk = f"🏷️{nbsp}*{ar_formazva}{nbsp}Ft/db*"
+
         if mutassa_db:
-            sorok.append(f"• *{s['name']}* ({db} db) – *{ar_formazva} Ft/db*")
+            db_blokk = f"({db}{nbsp}db)"
+            sorok.append(f"🌿 *{s['name']}* {db_blokk} – {ar_blokk}")
         else:
-            sorok.append(f"• *{s['name']}* – *{ar_formazva} Ft/db*")
+            sorok.append(f"🌿 *{s['name']}* – {ar_blokk}")
 
     sorok.append("")
-    sorok.append("📩 Rendelésedet írd meg itt üzenetben!")
+    sorok.append("📩 *Rendelésedet írd meg itt üzenetben!*")
     return "\n".join(sorok)
 
 def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_file=None):
@@ -513,7 +520,7 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (EGYETLEN DOBOZ + VIBER GOMB)
+    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (TÖRETLEN ÁRAK + SZÍNES IKONOS KIEMELÉS)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
@@ -523,10 +530,8 @@ if st.session_state["osszes_tetel"]:
         st.session_state["utolso_alap_viber"] = alap_viber_szoveg
         st.session_state["viber_editor"] = alap_viber_szoveg
 
-    # Egyetlen letisztult másolható doboz (jobb felső sarkában beépített Másolás ikonnal)
     st.code(st.session_state["viber_egyedi_szoveg"], language=None)
 
-    # Opcionális szerkesztés lenyitható fülben, hogy alapból ne duplázza a felületet
     with st.expander("✏️ Árlista szövegének módosítása küldés előtt"):
         vegso_viber_szoveg = st.text_area(
             "Szöveg szerkesztése:",
