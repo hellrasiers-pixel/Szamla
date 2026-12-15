@@ -2,6 +2,7 @@ import io
 import os
 import re
 import json
+import urllib.parse
 from datetime import datetime, timedelta
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -145,8 +146,6 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
 def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, mutassa_db=True):
     teljes_szkt = szallitasi_keret + banki_dij
     
-    # PONTOSAN UGYANAZ A SÚLYOZÁSI SZÁMÍTÁS, MINT AZ EXCEL O9-ES CELLÁJÁBAN!
-    # Az Excelben: SUMPRODUCT(D2:D8, F2:F8) -> ahol D a teljes darabszám (num * pieces), F a súlyozás!
     osszes_sulyozott_db = 0.0
     for s in adat_sorok:
         db = round(s['num'] * s['pieces'])
@@ -163,7 +162,6 @@ def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, 
         afa_szorzo = float(s.get('afa', 1.27))
         suly = float(s.get('suly', s['price'] if s.get('penznem', 'EUR') == 'EUR' else 0.0))
 
-        # Lépésről lépésre ugyanaz a kerekítés, mint az Excel I, K, L, M oszlopaiban:
         beszer_brutto = round(s['price'] * arfolyam_szorzo * afa_szorzo)
         szall_egyseg = round((teljes_szkt / osszes_sulyozott_db) * suly) if osszes_sulyozott_db > 0 else 0
         szall_ar = beszer_brutto + szall_egyseg
@@ -504,7 +502,7 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA
+    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA (VISSZAÁLLÍTOTT MŰKÖDŐ VIBER GOMB!)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
@@ -528,8 +526,18 @@ if st.session_state["osszes_tetel"]:
             st.session_state["viber_egyedi_szoveg"] = vegso_viber_szoveg
             st.success("Frissítve!")
 
-    st.info("👇 **Így küldöd el a teljes listát 2 mozdulattal:**\n1. Koppints az alábbi szövegdoboz jobb felső sarkában a **Másolás (két kis lap) ikonra**!\n2. Válts át a **Viber** alkalmazásodra (az alsó négyzet gombbal), lépj be a csoportba, és nyomj a **Beillesztés** gombra!")
+    st.caption("👇 **1. lépés:** Koppints a doboz jobb felső sarkában a **Másolás (két kis lap) ikonra**!  
+👇 **2. lépés:** Nyomj a lila **Megnyitás Viberben** gombra, és a csoportban nyomj a **Beillesztés** gombra!")
     st.code(vegso_viber_szoveg, language=None)
+
+    # Visszaállítva a pontosan az a viber://forward link, ami nálad megnyitotta a Vibert!
+    viber_link = f"viber://forward?text={urllib.parse.quote(' ')}"
+    st.link_button(
+        label="🟣 Megnyitás Viberben (Csoport kiválasztása)",
+        url=viber_link,
+        type="primary",
+        width="stretch"
+    )
 
     st.subheader("📊 Havi Kategória Összesítő (Előnézet)")
     szerkesztett_df["Ossz_db"] = (szerkesztett_df["num"] * szerkesztett_df["pieces"]).round().astype(int)
@@ -551,7 +559,7 @@ if st.session_state["osszes_tetel"]:
             data=excel_bytes,
             file_name=f"virag_kalkulacio_{datetime.now().strftime('%Y_%m_%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            type="primary",
+            type="secondary",
             width="stretch"
         )
     with col_clr:
