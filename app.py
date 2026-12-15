@@ -23,7 +23,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# === KATEGÓRIA SZÓTÁR (BESZERZÉSEKHEZ ÉS SZÁMLÁZZ.HU EXPORT TÉTELEKHEZ IS!) ===
+# === KATEGÓRIA SZÓTÁR ===
 KATEGORIA_SZOTAR = {
     "phalaenopsis": "Orchidea",
     "orchidea": "Orchidea",
@@ -95,6 +95,11 @@ KATEGORIA_SZOTAR = {
     "yucca": "Yucca",
 }
 
+NEM_NOVENY_CEGEK = [
+    "közút", "útdíj", "telekom", "shell", "mol ", "omv", "mega-truck", "truck",
+    "számlázz", "könyvel", "posta", "nav ", "vízmű", "mvm", "e.on", "eon"
+]
+
 def meghataroz_kategoria(nev):
     nev_kis = str(nev).lower().strip()
     for kulcsszo, kat in KATEGORIA_SZOTAR.items():
@@ -142,7 +147,7 @@ def szamra_konvertal(ertek):
         return 0.0
     if isinstance(ertek, (int, float)):
         return float(ertek)
-    szoveg = str(ertek).strip().replace(",", ".")
+    szoveg = str(ertek).strip().replace(" ", "").replace(" ", "").replace("Ft", "").replace("FT", "").replace(",", ".")
     tisztitott = re.sub(r'[^\d.-]', '', szoveg)
     try:
         return float(tisztitott) if tisztitott else 0.0
@@ -340,7 +345,6 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
         for oszlop in ["C", "D", "J", "O", "Q"]:
             ws[f"{oszlop}{r_sum}"].number_format = egesz_formatum
 
-    # 2. MUNKALAP: GÖNGYÖLÍTETT HAVI KATEGÓRIA ÖSSZESÍTŐ (HA VAN KORÁBBI, HOZZÁADJA!)
     ws_kat = wb.create_sheet(title="Kategoria_Osszesito")
     ws_kat.append(["Hónap", "Kategória", "Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"])
     for cell in ws_kat[1]:
@@ -349,7 +353,6 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     aktualis_honap = magyar_most().strftime("%Y.%m")
     kat_osszesites = {}
 
-    # Ha fel van töltve korábbi kategória összesítő, betöltjük az alapértékeket
     if korabbi_kat_df is not None and not korabbi_kat_df.empty:
         for _, r in korabbi_kat_df.iterrows():
             kat = str(r["Kategória"]).strip()
@@ -359,7 +362,6 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
                 "haszon": int(r["Tervezett haszon (Ft)"])
             }
 
-    # Hozzáadjuk a most feldolgozott tételeket
     for sor in adat_sorok:
         kat = sor.get("kategoria") or meghataroz_kategoria(sor['name'])
         db = round(sor['num'] * sor['pieces'])
@@ -383,12 +385,48 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     output.seek(0)
     return output
 
+def beolvas_tablazat_fajl(fajl):
+    nev = fajl.name.lower()
+    if nev.endswith(".csv"):
+        try:
+            df = pd.read_csv(fajl, sep=",")
+            if len(df.columns) <= 1:
+                fajl.seek(0)
+                df = pd.read_csv(fajl, sep=";")
+        except Exception:
+            fajl.seek(0)
+            df = pd.read_csv(fajl, sep=";", encoding="latin2")
+        return df
+    else:
+        xl = pd.ExcelFile(fajl)
+        lap = "Kategoria_Osszesito" if "Kategoria_Osszesito" in xl.sheet_names else xl.sheet_names[0]
+        return pd.read_excel(xl, sheet_name=lap)
+
 def beolvas_kategoria_osszesito(fajl):
-    """Beolvassa a korábbi Kategoria_Osszesito munkalapot (vagy a fájl első munkalapját)."""
-    xl = pd.ExcelFile(fajl)
-    lap = "Kategoria_Osszesito" if "Kategoria_Osszesito" in xl.sheet_names else xl.sheet_names[0]
-    df = pd.read_excel(xl, sheet_name=lap)
-    # Oszlopok normalizálása
+    """Beolvassa akár a Kategoria_Osszesito munkalapot, akár a Számlázz.hu tételes bejövő exportot."""
+    df = beolvas_tablazat_fajl(fajl)
+    oszlopok_lower = [str(c).lower() for c in df.columns]
+
+    # Ha Számlázz.hu tételes bejövő export (van 'Tétel' és 'Mennyiség' oszlopa)
+    if "tétel" in oszlopok_lower and "mennyiség" in oszlopok_lower:
+        t_col = df.columns[oszlopok_lower.index("tétel")]
+        m_col = df.columns[oszlopok_lower.index("mennyiség")]
+        b_col = df.columns[oszlopok_lower.index("bruttó ár")] if "bruttó ár" in oszlopok_lower else None
+
+        if "Számlaszám" in df.columns:
+            df = df[df["Számlaszám"].notna()].copy()
+        df = df[df[t_col].notna()].copy()
+        df[t_col] = df[t_col].astype(str).str.strip()
+        df = df[~df[t_col].str.lower().str.startswith("összesen")].copy()
+        df = df[~df[t_col].str.lower().str.contains("transport|fuvardíj|szállítás", regex=True)].copy()
+
+        df["Összes darabszám"] = pd.to_numeric(df[m_col], errors="coerce").fillna(0).round().astype(int)
+        df["Bekerülési összérték (Ft)"] = df[b_col].apply(szamra_konvertal).round().astype(int) if b_col else 0
+        df["Tervezett haszon (Ft)"] = (df["Bekerülési összérték (Ft)"] * 0.30).round().astype(int)
+        df["Kategória"] = df[t_col].apply(meghataroz_kategoria)
+        return df.groupby("Kategória", as_index=False)[["Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"]].sum()
+
+    # Különben saját Kategoria_Osszesito formátum
     oszlop_map = {}
     for col in df.columns:
         c_low = str(col).lower()
@@ -411,21 +449,7 @@ def beolvas_kategoria_osszesito(fajl):
     return df.groupby("Kategória", as_index=False)[["Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"]].sum()
 
 def beolvas_szamlazz_hu_export(fajl):
-    """Beolvassa a Számlázz.hu exportot (.csv vagy .xls/.xlsx), kiszűri az Összesen sorokat és kategóriákba sorolja."""
-    nev = fajl.name.lower()
-    if nev.endswith(".csv"):
-        try:
-            df = pd.read_csv(fajl, sep=",")
-            if "Tétel" not in df.columns:
-                fajl.seek(0)
-                df = pd.read_csv(fajl, sep=";")
-        except Exception:
-            fajl.seek(0)
-            df = pd.read_csv(fajl, sep=";", encoding="latin2")
-    else:
-        df = pd.read_excel(fajl)
-
-    # Csak a valódi számlasorokat tartjuk meg (ahol van Számlaszám és Tétel, és nem Összesen sor)
+    df = beolvas_tablazat_fajl(fajl)
     if "Számlaszám" in df.columns:
         df = df[df["Számlaszám"].notna()].copy()
     if "Tétel" not in df.columns:
@@ -436,7 +460,7 @@ def beolvas_szamlazz_hu_export(fajl):
     df = df[~df["Tétel"].str.lower().str.startswith("összesen")].copy()
 
     df["Eladott_db"] = pd.to_numeric(df["Mennyiség"], errors="coerce").fillna(0)
-    df["Brutto_ar_Ft"] = pd.to_numeric(df["Bruttó ár"], errors="coerce").fillna(0) if "Bruttó ár" in df.columns else 0
+    df["Brutto_ar_Ft"] = df["Bruttó ár"].apply(szamra_konvertal) if "Bruttó ár" in df.columns else 0
     df["Kategória"] = df["Tétel"].apply(meghataroz_kategoria)
 
     osszesitett = df.groupby("Kategória", as_index=False).agg(
@@ -446,6 +470,31 @@ def beolvas_szamlazz_hu_export(fajl):
     osszesitett["Eladott_db"] = osszesitett["Eladott_db"].round().astype(int)
     osszesitett["Eladasi_bevetel_Ft"] = osszesitett["Eladasi_bevetel_Ft"].round().astype(int)
     return osszesitett
+
+def beolvas_bejovo_szamlalista(fajl):
+    """Beolvassa a Számlázz.hu Bejövő számlák alap listáját (Kiállító, Nettó, Áfa, Bruttó) ellenőrzéshez."""
+    df = beolvas_tablazat_fajl(fajl)
+    if "Kiállító" not in df.columns or "Számlaszám" not in df.columns:
+        raise ValueError("Ez nem a Számlázz.hu Bejövő számlák listája (hiányzik a 'Kiállító' vagy 'Számlaszám' oszlop)!")
+
+    df = df[df["Számlaszám"].notna() & df["Kiállító"].notna()].copy()
+    df["Számlaszám"] = df["Számlaszám"].astype(str).str.strip()
+    df["Kiállító"] = df["Kiállító"].astype(str).str.strip()
+    df = df[~df["Számlaszám"].str.lower().str.contains("összesen")].copy()
+
+    df["Nettó_Ft"] = df["Nettó"].apply(szamra_konvertal).round().astype(int)
+    df["Bruttó_Ft"] = df["Bruttó"].apply(szamra_konvertal).round().astype(int)
+    df["Dátum"] = df["Teljesítés"].astype(str) if "Teljesítés" in df.columns else ""
+
+    def tipus_besorolas(kiallito):
+        k_low = kiallito.lower()
+        for szo in NEM_NOVENY_CEGEK:
+            if szo in k_low:
+                return "Egyéb költség (Üzemanyag / Útdíj / Rezsi)"
+        return "🌿 Növény / Kertészeti beszállító"
+
+    df["Típus_kat"] = df["Kiállító"].apply(tipus_besorolas)
+    return df[["Dátum", "Számlaszám", "Kiállító", "Típus_kat", "Nettó_Ft", "Bruttó_Ft"]]
 
 # === ALKALMAZÁS FELÜLET ===
 st.title("🌷 Virág Rendelés & Készlet App")
@@ -467,10 +516,14 @@ with st.sidebar:
     )
     sablon_feltoltve = st.file_uploader("Saját sablon.xlsx (opcionális)", type=["xlsx"])
 
-# FŐ MENÜ: NAPI KALKULÁCIÓ vs. HAVI KÉSZLET & ELADÁS ÖSSZEVETÉS
+# FŐ MENÜ: 3 FÜL (NAPI KALKULÁCIÓ, KÉSZLET ÖSSZEVETÉS, BEJÖVŐ SZÁMLA ELLENŐRZÉS)
 fo_mod = st.radio(
     "Válassz funkciót:",
-    ["📦 Napi Számla Kalkuláció & Viber Árlista", "📊 Havi Készlet & Számlázz.hu Összevetés"],
+    [
+        "📦 Napi Kalkuláció & Viber",
+        "📊 Készlet & Eladás Összevetés",
+        "🧾 Bejövő Számla Ellenőrző"
+    ],
     horizontal=True
 )
 
@@ -479,7 +532,7 @@ st.divider()
 # ==============================================================================
 # 1. FŐ MÓD: NAPI KALKULÁCIÓ + GÖNGYÖLÍTETT KATEGÓRIA ÖSSZESÍTŐ
 # ==============================================================================
-if fo_mod == "📦 Napi Számla Kalkuláció & Viber Árlista":
+if fo_mod == "📦 Napi Kalkuláció & Viber":
     st.subheader("1. Napi CIB EUR Árfolyam")
     if "cib_fx" not in st.session_state:
         with st.spinner("CIB Lakossági deviza eladási árfolyam lekérése..."):
@@ -660,7 +713,6 @@ if fo_mod == "📦 Napi Számla Kalkuláció & Viber Árlista":
 
         vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-        # OPCIONÁLIS KORÁBBI HAVI KATEGÓRIA ÖSSZESÍTŐ HOZZÁADÁSA (GÖNGYÖLÍTÉS)
         with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
             st.caption("Ha már van egy korábbi kalkulációs Excel fájlod ebből a hónapból, töltsd fel ide, és a program hozzáadja az új tételeket a meglévő havi összesítőhöz!")
             korabbi_excel_file = st.file_uploader("Előző virag_kalkulacio_...xlsx feltöltése", type=["xlsx"], key="korabbi_kat_up")
@@ -672,7 +724,6 @@ if fo_mod == "📦 Napi Számla Kalkuláció & Viber Árlista":
                 except Exception as e:
                     st.error(f"Nem sikerült beolvasni a korábbi összesítőt: {e}")
 
-        # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA
         st.subheader("📲 Viber Árlista Küldése a Csoportba")
         nyitasi_idopont = kerekített_nyitasi_idopont()
         alap_nyitasi_szoveg = f"Sziasztok! Ma {nyitasi_idopont}-tól leszünk nyitva!"
@@ -759,36 +810,33 @@ if fo_mod == "📦 Napi Számla Kalkuláció & Viber Árlista":
 # ==============================================================================
 # 2. FŐ MÓD: HAVI BESZERZÉS ÉS SZÁMLÁZZ.HU ELADÁSOK ÖSSZEVETÉSE (SZABAD KÉSZLET)
 # ==============================================================================
-else:
+elif fo_mod == "📊 Készlet & Eladás Összevetés":
     st.subheader("📊 Havi Készlet & Számlázz.hu Eladások Összevetése")
-    st.info("Töltsd fel a havi **Kategória Összesítő** Excel fájl(oka)t és a **Számlázz.hu eladási exportot** (.csv / .xls / .xlsx), és a program kiszámolja kategóriánként, mennyit adtál el és mennyi a szabad készlet!")
+    st.info("Töltsd fel a havi **Kategória Összesítő** Excel fájl(oka)t (vagy a Számlázz.hu tételes bejövő exportot) és a **Számlázz.hu kimenő eladási exportot**, és a program kiszámolja kategóriánként, mennyi szabad készlet maradt!")
 
     col_up1, col_up2 = st.columns(2)
     with col_up1:
         beszer_fajlok = st.file_uploader(
-            "1️⃣ Beszerzési Kategória Összesítő(k) (.xlsx)",
-            type=["xlsx", "xls"],
+            "1️⃣ Beszerzési Kategória Összesítő(k) vagy Tételes Bejövő Export",
+            type=["xlsx", "xls", "csv"],
             accept_multiple_files=True,
-            help="Többet is kijelölhetsz egyszerre, ha külön fájlokban vannak a heti beszerzések!"
+            help="Többet is kijelölhetsz egyszerre (pl. heti kalkulációs Excel + Számlázz.hu tételes bejövő CSV/XLS)!"
         )
     with col_up2:
         eladas_fajl = st.file_uploader(
-            "2️⃣ Számlázz.hu Havi Eladási Export (.csv / .xls / .xlsx)",
+            "2️⃣ Számlázz.hu Havi Kimenő Eladási Export (.csv / .xls / .xlsx)",
             type=["csv", "xls", "xlsx"]
         )
 
     if beszer_fajlok and eladas_fajl:
         try:
-            # 1. Beszerzések összeadása az összes feltöltött összesítőből
             beszer_listak = [beolvas_kategoria_osszesito(f) for f in beszer_fajlok]
             osszes_beszer = pd.concat(beszer_listak, ignore_index=True)
             osszes_beszer = osszes_beszer.groupby("Kategória", as_index=False)["Összes darabszám"].sum()
             osszes_beszer = osszes_beszer.rename(columns={"Összes darabszám": "Beszerzett_db"})
 
-            # 2. Számlázz.hu eladások beolvasása és kategorizálása
             eladas_df = beolvas_szamlazz_hu_export(eladas_fajl)
 
-            # 3. Összevetés (Outer join, hogy az is látszódjon, amiből csak eladás vagy csak beszerzés volt)
             osszevetes = pd.merge(osszes_beszer, eladas_df, on="Kategória", how="outer").fillna(0)
             osszevetes["Beszerzett_db"] = osszevetes["Beszerzett_db"].astype(int)
             osszevetes["Eladott_db"] = osszevetes["Eladott_db"].astype(int)
@@ -797,7 +845,6 @@ else:
 
             osszevetes = osszevetes.sort_values(by="Kategória").reset_index(drop=True)
 
-            # Összesítő kártyák felül
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("Összes beszerzett", f"{osszevetes['Beszerzett_db'].sum():,} db".replace(",", " "))
             m2.metric("Összes eladott", f"{osszevetes['Eladott_db'].sum():,} db".replace(",", " "))
@@ -813,13 +860,11 @@ else:
             })
             st.dataframe(megjelenitendo, width="stretch")
 
-            # Külön lista a még szabadon lévő tételekről
             csak_szabad = megjelenitendo[megjelenitendo["Szabad készlet (db)"] > 0]
             if not csak_szabad.empty:
                 st.subheader("🟢 Még szabadon lévő készlet (ahol > 0 db maradt)")
                 st.dataframe(csak_szabad[["Kategória", "Beszerzett (db)", "Eladott (db)", "Szabad készlet (db)"]], width="stretch")
 
-            # Excel export az összevetésről
             wb_keszlet = Workbook()
             ws_k = wb_keszlet.active
             ws_k.title = "Szabad_Keszlet"
@@ -874,3 +919,55 @@ else:
 
         except Exception as e:
             st.error(f"Hiba történt az összevetés során: {e}")
+
+# ==============================================================================
+# 3. FŐ MÓD: BEJÖVŐ SZÁMLÁK ELLENŐRZÉSE ÉS PÉNZÜGYI MÉRLEG
+# ==============================================================================
+else:
+    st.subheader("🧾 Bejövő Számlák Ellenőrző & Havi Pénzügyi Mérleg")
+    st.info("Töltsd fel a Számlázz.hu **Bejövő számlák** exportját (amit az előbb is feltöltöttél), és opcionálisan a **Kimenő számlák** exportot: a program kiszűri az útdíjat, telefont, üzemanyagot, kilistázza a valódi növényszámlákat pipálható formában, és összeveti a havi kiadásokat a bevételekkel!")
+
+    col_b1, col_b2 = st.columns(2)
+    with col_b1:
+        bejovo_alap_fajl = st.file_uploader("1️⃣ Számlázz.hu Bejövő Számlák Lista (.csv / .xls / .xlsx)", type=["csv", "xls", "xlsx"], key="bejovo_check")
+    with col_b2:
+        kimeno_penzugyi_fajl = st.file_uploader("2️⃣ Számlázz.hu Kimenő Eladási Lista (opcionális pénzügyi mérleghez)", type=["csv", "xls", "xlsx"], key="kimeno_check")
+
+    if bejovo_alap_fajl:
+        try:
+            bejovo_df = beolvas_bejovo_szamlalista(bejovo_alap_fajl)
+            noveny_szamlak = bejovo_df[bejovo_df["Típus_kat"].str.startswith("🌿")].copy()
+            egyeb_szamlak = bejovo_df[~bejovo_df["Típus_kat"].str.startswith("🌿")].copy()
+
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Növényszámlák száma", f"{len(noveny_szamlak)} db")
+            c2.metric("Növénybeszerzés (Bruttó)", f"{noveny_szamlak['Bruttó_Ft'].sum():,} Ft".replace(",", " "))
+            c3.metric("Rezsi / Útdíj / Fuvar (Bruttó)", f"{egyeb_szamlak['Bruttó_Ft'].sum():,} Ft".replace(",", " "))
+
+            if kimeno_penzugyi_fajl:
+                kimeno_df = beolvas_szamlazz_hu_export(kimeno_penzugyi_fajl)
+                osszes_bevetel_brutto = int(kimeno_df["Eladasi_bevetel_Ft"].sum())
+                osszes_kiadas_brutto = int(bejovo_df["Bruttó_Ft"].sum())
+                egyenleg_brutto = osszes_bevetel_brutto - osszes_kiadas_brutto
+
+                st.subheader("💰 Havi Pénzügyi Mérleg (Kimenő bevétel vs. Bejövő számlák)")
+                p1, p2, p3 = st.columns(3)
+                p1.metric("Kimenő számlázott bevétel (Bruttó)", f"{osszes_bevetel_brutto:,} Ft".replace(",", " "))
+                p2.metric("Összes bejövő számla (Bruttó)", f"{osszes_kiadas_brutto:,} Ft".replace(",", " "))
+                p3.metric("Bruttó pénzforgalmi egyenleg", f"{egyenleg_brutto:,} Ft".replace(",", " "))
+
+            st.subheader("🌿 Feldolgozandó Növény- és Kertészeti Számlák (Pipálható ellenőrző)")
+            st.caption("Pipáld ki, amelyik számlát már beolvastad a Kategória Összesítőbe (fotóval vagy XLS-sel), így pontosan látod, melyik hiányzik még!")
+            noveny_szamlak.insert(0, "Feldolgozva", False)
+            st.data_editor(
+                noveny_szamlak[["Feldolgozva", "Dátum", "Számlaszám", "Kiállító", "Nettó_Ft", "Bruttó_Ft"]],
+                width="stretch",
+                disabled=["Dátum", "Számlaszám", "Kiállító", "Nettó_Ft", "Bruttó_Ft"]
+            )
+
+            if not egyeb_szamlak.empty:
+                with st.expander(f"🚛 Kiszűrt egyéb költségszámlák megtekintése ({len(egyeb_szamlak)} db)"):
+                    st.dataframe(egyeb_szamlak[["Dátum", "Számlaszám", "Kiállító", "Nettó_Ft", "Bruttó_Ft"]], width="stretch")
+
+        except Exception as e:
+            st.error(f"Hiba a bejövő számlák elemzésénél: {e}")
