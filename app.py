@@ -166,7 +166,6 @@ def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, 
     ma_str = datetime.now().strftime("%Y.%m.%d.")
     sorok = [f"🌷 *FRISS ÁRLISTA ({ma_str})* 🌷", ""]
 
-    # Nem törhető szóköz ( ), hogy a Viber mobilon SOHA ne törje ketté az árat vagy a darabszámot!
     nbsp = " "
 
     rendezett = sorted(adat_sorok, key=lambda x: str(x['name']).lower())
@@ -181,17 +180,17 @@ def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, 
         szall_ar = beszer_brutto + szall_egyseg
         elad_ar = round(szall_ar * 1.3)
 
-        # Ezres elválasztó és "Ft/db" összekötése nem törhető szóközzel
         ar_formazva = f"{elad_ar:,}".replace(",", nbsp)
-        ar_blokk = f"🏷️{nbsp}*{ar_formazva}{nbsp}Ft/db*"
+        ar_blokk = f"   🏷️{nbsp}*{ar_formazva}{nbsp}Ft/db*"
 
         if mutassa_db:
             db_blokk = f"({db}{nbsp}db)"
-            sorok.append(f"🌿 *{s['name']}* {db_blokk} – {ar_blokk}")
+            sorok.append(f"🌿 *{s['name']}* {db_blokk}")
         else:
-            sorok.append(f"🌿 *{s['name']}* – {ar_blokk}")
+            sorok.append(f"🌿 *{s['name']}*")
+        sorok.append(ar_blokk)
+        sorok.append("")
 
-    sorok.append("")
     sorok.append("📩 *Rendelésedet írd meg itt üzenetben!*")
     return "\n".join(sorok)
 
@@ -520,7 +519,7 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (TÖRETLEN ÁRAK + SZÍNES IKONOS KIEMELÉS)
+    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (MINDEN ÁR KÖVETKEZŐ SORBAN)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
