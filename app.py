@@ -4,6 +4,7 @@ import re
 import json
 import urllib.parse
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -64,9 +65,23 @@ def meghataroz_kategoria(nev):
             return kat
     return "Egyéb növény"
 
+def magyar_most():
+    return datetime.now(ZoneInfo("Europe/Budapest"))
+
+def kerekített_nyitasi_idopont():
+    """Aktuális magyar idő + 2 óra 30 perc, 15 perces időközre kerekítve."""
+    most = magyar_most()
+    cel = most + timedelta(hours=2, minutes=30)
+    # 15 percre kerekítés (legközelebbi negyedórára)
+    ossz_perc = cel.hour * 60 + cel.minute + (cel.second / 60.0)
+    kerek_perc = round(ossz_perc / 15) * 15
+    ora = (kerek_perc // 60) % 24
+    perc = kerek_perc % 60
+    return f"{ora:02d}:{perc:02d}"
+
 def leker_cib_tipus_eladasi(tipus):
     try:
-        ma = datetime.now()
+        ma = magyar_most()
         kezdet = (ma - timedelta(days=7)).strftime("%Y%m%d")
         veg = ma.strftime("%Y%m%d")
         alap_url = "https://www.cib.hu/exportExchangeRatesArchive/"
@@ -154,7 +169,7 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
 
     return json.loads(szoveg, strict=False)
 
-def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, mutassa_db=True):
+def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, mutassa_db=True, nyitasi_uzenet=""):
     teljes_szkt = szallitasi_keret + banki_dij
     
     osszes_sulyozott_db = 0.0
@@ -163,8 +178,14 @@ def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, 
         suly = float(s.get('suly', s['price'] if s.get('penznem', 'EUR') == 'EUR' else 0.0))
         osszes_sulyozott_db += db * suly
 
-    ma_str = datetime.now().strftime("%Y.%m.%d.")
-    sorok = [f"🌷 *FRISS ÁRLISTA ({ma_str})* 🌷", ""]
+    ma_str = magyar_most().strftime("%Y.%m.%d.")
+    sorok = []
+    if nyitasi_uzenet.strip():
+        sorok.append(f"🕒 *{nyitasi_uzenet.strip()}*")
+        sorok.append("")
+
+    sorok.append(f"🌷 *FRISS ÁRLISTA ({ma_str})* 🌷")
+    sorok.append("")
 
     nbsp = " "
 
@@ -290,7 +311,7 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     for cell in ws_kat[1]:
         cell.font = Font(bold=True)
 
-    aktualis_honap = datetime.now().strftime("%Y.%m")
+    aktualis_honap = magyar_most().strftime("%Y.%m")
     kat_osszesites = {}
     for sor in adat_sorok:
         kat = meghataroz_kategoria(sor['name'])
@@ -519,10 +540,33 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (MINDEN ÁR KÖVETKEZŐ SORBAN)
+    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (OPCIONÁLIS NYITÁSI ÜZENET + KÜLÖN SOROS ÁRAK)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
-    mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
-    alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
+    
+    nyitasi_idopont = kerekített_nyitasi_idopont()
+    alap_nyitasi_szoveg = f"Sziasztok! Ma {nyitasi_idopont}-tól leszünk nyitva!"
+
+    col_opt1, col_opt2 = st.columns(2)
+    with col_opt1:
+        mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak", value=True)
+    with col_opt2:
+        kuld_nyitast = st.checkbox(f"Nyitási üzenet hozzáadása ({nyitasi_idopont}-tól)", value=False)
+
+    nyitasi_szoveg_vegso = ""
+    if kuld_nyitast:
+        nyitasi_szoveg_vegso = st.text_input(
+            "Nyitási köszöntő (igény szerint átírható):",
+            value=alap_nyitasi_szoveg
+        )
+
+    alap_viber_szoveg = general_viber_szoveg(
+        vegleges_sorok,
+        eur_arfolyam,
+        alap_szkt,
+        banki_dij,
+        mutassa_db=mutassa_db,
+        nyitasi_uzenet=nyitasi_szoveg_vegso if kuld_nyitast else ""
+    )
 
     if st.session_state.get("utolso_alap_viber") != alap_viber_szoveg:
         st.session_state["viber_egyedi_szoveg"] = alap_viber_szoveg
@@ -569,7 +613,7 @@ if st.session_state["osszes_tetel"]:
         st.download_button(
             label="📥 Kész Excel letöltése (Kalkuláció + Kategória összesítő)",
             data=excel_bytes,
-            file_name=f"virag_kalkulacio_{datetime.now().strftime('%Y_%m_%d')}.xlsx",
+            file_name=f"virag_kalkulacio_{magyar_most().strftime('%Y_%m_%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             type="secondary",
             width="stretch"
