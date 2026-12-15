@@ -111,24 +111,31 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
         "Egységár": 1500.0,
         "Pénznem": "HUF",
         "ÁFA_szorzó": 1.27,
-        "Megjegyzés": "pl. beszállító neve vagy 15% kedvezmény már levonva"
+        "Megjegyzés": "beszállító neve vagy kedvezmény"
       }
     ]
     Szabályok:
     - Ha kedvezmény van a számlán, már a kedvezménnyel csökkentett egységárat írd be!
     - Ha nettó az egységár a számlán, az ÁFA_szorzó legyen 1.27 (vagy a számlán szereplő ÁFA kulcs szerint). Ha már bruttó az ár (pl. kézzel írott jegyzet), az ÁFA_szorzó legyen 1.0!
     - Ha fuvardíj / Transport szerepel, azt is vedd fel tételként "Transport" néven!
+    - A szövegekben NE legyen sortörés (\n), csak egyetlen sorba írd a nevet és megjegyzést!
     """
     tartalom = [prompt]
     for img in kepek_lista:
-        tartalom.append(img)
+        # Nagy méretű telefonos képek átméretezése a gyorsabb és stabilabb feldolgozáshoz
+        img_copy = img.copy()
+        img_copy.thumbnail((1600, 1600))
+        tartalom.append(img_copy)
 
     modellek = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     utolso_hiba = None
     valasz = None
     for m_nev in modellek:
         try:
-            model = genai.GenerativeModel(m_nev)
+            model = genai.GenerativeModel(
+                m_nev,
+                generation_config={"response_mime_type": "application/json"}
+            )
             valasz = model.generate_content(tartalom)
             break
         except Exception as e:
@@ -141,7 +148,14 @@ def ai_szamla_beolvasas(api_kulcs, kepek_lista):
     szoveg = valasz.text.strip()
     szoveg = re.sub(r'^```json\s*', '', szoveg)
     szoveg = re.sub(r'\s*```$', '', szoveg)
-    return json.loads(szoveg)
+    # JSON tömb kinyerése, ha bármi extra szöveg maradt körülötte
+    start_idx = szoveg.find("[")
+    end_idx = szoveg.rfind("]")
+    if start_idx != -1 and end_idx != -1:
+        szoveg = szoveg[start_idx:end_idx + 1]
+
+    # strict=False engedi a JSON-on belüli esetleges vezérlőkaraktereket (pl. nyers sortörés)
+    return json.loads(szoveg, strict=False)
 
 def general_viber_szoveg(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, mutassa_db=True):
     teljes_szkt = szallitasi_keret + banki_dij
@@ -425,7 +439,7 @@ with tab2:
                         pil_kepek = [Image.open(k[0]) for k in uj_kepek]
                         kinyert = ai_szamla_beolvasas(gemini_kulcs, pil_kepek)
                         for t in kinyert:
-                            nev = t.get("Terméknév", "Ismeretlen")
+                            nev = str(t.get("Terméknév", "Ismeretlen")).replace("\n", " ").strip()
                             menny = float(t.get("Mennyiség", 1))
                             ar = float(t.get("Egységár", 0))
                             penz = t.get("Pénznem", "HUF")
