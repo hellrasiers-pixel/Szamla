@@ -386,7 +386,6 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     return output
 
 def beolvas_tablazat_fajl(fajl):
-    """Univerzális táblázat-beolvasó: felismeri a UTF-8, UTF-8-SIG, CP1250/Latin2 kódolást, valamint a vessző, pontosvessző és TAB elválasztókat."""
     nev = fajl.name.lower()
     if nev.endswith(".csv") or nev.endswith(".tsv") or nev.endswith(".txt"):
         raw = fajl.getvalue()
@@ -419,7 +418,6 @@ def beolvas_tablazat_fajl(fajl):
         return df
 
 def keres_oszlop(df, kulcsszavak):
-    """Megkeresi az első olyan oszlopnevet, amely illeszkedik a megadott kulcsszavakra (kis/nagybetű függetlenül)."""
     for col in df.columns:
         c_low = str(col).lower().strip()
         for k in kulcsszavak:
@@ -434,7 +432,6 @@ def beolvas_kategoria_osszesito(fajl):
     brutto_col = keres_oszlop(df, ["bruttó ár", "brutto ar", "bruttó", "brutto"])
     szamla_col = keres_oszlop(df, ["számlaszám", "szamlaszam"])
 
-    # Ha Számlázz.hu tételes bejövő export
     if tetel_col is not None and menny_col is not None:
         if szamla_col is not None:
             df = df[df[szamla_col].notna()].copy()
@@ -449,7 +446,6 @@ def beolvas_kategoria_osszesito(fajl):
         df["Kategória"] = df[tetel_col].apply(meghataroz_kategoria)
         return df.groupby("Kategória", as_index=False)[["Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"]].sum()
 
-    # Különben saját Kategoria_Osszesito formátum
     oszlop_map = {}
     for col in df.columns:
         c_low = str(col).lower()
@@ -472,6 +468,7 @@ def beolvas_kategoria_osszesito(fajl):
     return df.groupby("Kategória", as_index=False)[["Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"]].sum()
 
 def beolvas_szamlazz_hu_export(fajl):
+    """Kezeli mind a tételes exportot (van Tétel/Mennyiség), mind a számla-összesítő exportot (nincs Tétel, csak Bruttó)."""
     df = beolvas_tablazat_fajl(fajl)
     szamla_col = keres_oszlop(df, ["számlaszám", "szamlaszam"])
     tetel_col = keres_oszlop(df, ["tétel", "tetel"])
@@ -480,27 +477,38 @@ def beolvas_szamlazz_hu_export(fajl):
 
     if szamla_col is not None:
         df = df[df[szamla_col].notna()].copy()
-    if tetel_col is None:
-        raise ValueError(f"Nem található 'Tétel' oszlop! Talált oszlopok: {', '.join(df.columns)}")
+        df = df[~df[szamla_col].astype(str).str.lower().str.contains("összesen")].copy()
 
-    df = df[df[tetel_col].notna()].copy()
-    df[tetel_col] = df[tetel_col].astype(str).str.strip()
-    df = df[~df[tetel_col].str.lower().str.startswith("összesen")].copy()
+    # Ha tételes export (van Tétel oszlop)
+    if tetel_col is not None:
+        df = df[df[tetel_col].notna()].copy()
+        df[tetel_col] = df[tetel_col].astype(str).str.strip()
+        df = df[~df[tetel_col].str.lower().str.startswith("összesen")].copy()
 
-    df["Eladott_db"] = df[menny_col].apply(szamra_konvertal) if menny_col else 0
-    df["Brutto_ar_Ft"] = df[brutto_col].apply(szamra_konvertal) if brutto_col else 0
-    df["Kategória"] = df[tetel_col].apply(meghataroz_kategoria)
+        df["Eladott_db"] = df[menny_col].apply(szamra_konvertal) if menny_col else 0
+        df["Brutto_ar_Ft"] = df[brutto_col].apply(szamra_konvertal) if brutto_col else 0
+        df["Kategória"] = df[tetel_col].apply(meghataroz_kategoria)
 
-    osszesitett = df.groupby("Kategória", as_index=False).agg(
-        Eladott_db=("Eladott_db", "sum"),
-        Eladasi_bevetel_Ft=("Brutto_ar_Ft", "sum")
-    )
-    osszesitett["Eladott_db"] = osszesitett["Eladott_db"].round().astype(int)
-    osszesitett["Eladasi_bevetel_Ft"] = osszesitett["Eladasi_bevetel_Ft"].round().astype(int)
-    return osszesitett
+        osszesitett = df.groupby("Kategória", as_index=False).agg(
+            Eladott_db=("Eladott_db", "sum"),
+            Eladasi_bevetel_Ft=("Brutto_ar_Ft", "sum")
+        )
+        osszesitett["Eladott_db"] = osszesitett["Eladott_db"].round().astype(int)
+        osszesitett["Eladasi_bevetel_Ft"] = osszesitett["Eladasi_bevetel_Ft"].round().astype(int)
+        return osszesitett
+
+    # Ha számla-összesítő export (nincs Tétel oszlop, csak Bruttó végösszeg)
+    if brutto_col is not None:
+        osszes_brutto = int(round(df[brutto_col].apply(szamra_konvertal).sum()))
+        return pd.DataFrame([{
+            "Kategória": "Összes kimenő számla",
+            "Eladott_db": 0,
+            "Eladasi_bevetel_Ft": osszes_brutto
+        }])
+
+    raise ValueError(f"Nem található sem 'Tétel', sem 'Bruttó' oszlop! Talált oszlopok: {', '.join(df.columns)}")
 
 def beolvas_bejovo_szamlalista(fajl):
-    """Beolvassa a Számlázz.hu Bejövő számlák alap listáját (Kiállító, Nettó, Áfa, Bruttó) ellenőrzéshez."""
     df = beolvas_tablazat_fajl(fajl)
     szamla_col = keres_oszlop(df, ["számlaszám", "szamlaszam"])
     kiallito_col = keres_oszlop(df, ["kiállító", "kiallito", "partner", "eladó", "elado"])
@@ -958,13 +966,13 @@ elif fo_mod == "📊 Készlet & Eladás Összevetés":
 # ==============================================================================
 else:
     st.subheader("🧾 Bejövő Számlák Ellenőrző & Havi Pénzügyi Mérleg")
-    st.info("Töltsd fel a Számlázz.hu **Bejövő számlák** exportját (amit az előbb is feltöltöttél), és opcionálisan a **Kimenő számlák** exportot: a program kiszűri az útdíjat, telefont, üzemanyagot, kilistázza a valódi növényszámlákat pipálható formában, és összeveti a havi kiadásokat a bevételekkel!")
+    st.info("Töltsd fel a Számlázz.hu **Bejövő számlák** exportját, és opcionálisan a **Kimenő számlák** exportot: a program kiszűri az útdíjat, telefont, üzemanyagot, kilistázza a valódi növényszámlákat pipálható formában, és összeveti a havi kiadásokat a bevételekkel!")
 
     col_b1, col_b2 = st.columns(2)
     with col_b1:
         bejovo_alap_fajl = st.file_uploader("1️⃣ Számlázz.hu Bejövő Számlák Lista (.csv / .xls / .xlsx)", type=["csv", "xls", "xlsx"], key="bejovo_check")
     with col_b2:
-        kimeno_penzugyi_fajl = st.file_uploader("2️⃣ Számlázz.hu Kimenő Eladási Lista (opcionális pénzügyi mérleghez)", type=["csv", "xls", "xlsx"], key="kimeno_check")
+        kimeno_penzugyi_fajl = st.file_uploader("2️⃣ Számlázz.hu Kimenő Számlák Lista (opcionális pénzügyi mérleghez)", type=["csv", "xls", "xlsx"], key="kimeno_check")
 
     if bejovo_alap_fajl:
         try:
