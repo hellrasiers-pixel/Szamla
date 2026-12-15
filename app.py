@@ -386,44 +386,67 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     return output
 
 def beolvas_tablazat_fajl(fajl):
+    """Univerzális táblázat-beolvasó: felismeri a UTF-8, UTF-8-SIG, CP1250/Latin2 kódolást, valamint a vessző, pontosvessző és TAB elválasztókat."""
     nev = fajl.name.lower()
-    if nev.endswith(".csv"):
-        try:
-            df = pd.read_csv(fajl, sep=",")
-            if len(df.columns) <= 1:
-                fajl.seek(0)
-                df = pd.read_csv(fajl, sep=";")
-        except Exception:
-            fajl.seek(0)
-            df = pd.read_csv(fajl, sep=";", encoding="latin2")
+    if nev.endswith(".csv") or nev.endswith(".tsv") or nev.endswith(".txt"):
+        raw = fajl.getvalue()
+        szoveg = None
+        for enc in ["utf-8-sig", "utf-8", "cp1250", "latin2"]:
+            try:
+                szoveg = raw.decode(enc)
+                break
+            except Exception:
+                continue
+        if szoveg is None:
+            szoveg = raw.decode("utf-8", errors="replace")
+
+        elso_sor = szoveg.splitlines()[0] if szoveg.splitlines() else ""
+        if elso_sor.count(";") >= elso_sor.count(",") and elso_sor.count(";") >= elso_sor.count("\t"):
+            sep = ";"
+        elif elso_sor.count("\t") > elso_sor.count(","):
+            sep = "\t"
+        else:
+            sep = ","
+
+        df = pd.read_csv(io.StringIO(szoveg), sep=sep)
+        df.columns = [str(c).strip().lstrip("\ufeff") for c in df.columns]
         return df
     else:
         xl = pd.ExcelFile(fajl)
         lap = "Kategoria_Osszesito" if "Kategoria_Osszesito" in xl.sheet_names else xl.sheet_names[0]
-        return pd.read_excel(xl, sheet_name=lap)
+        df = pd.read_excel(xl, sheet_name=lap)
+        df.columns = [str(c).strip() for c in df.columns]
+        return df
+
+def keres_oszlop(df, kulcsszavak):
+    """Megkeresi az első olyan oszlopnevet, amely illeszkedik a megadott kulcsszavakra (kis/nagybetű függetlenül)."""
+    for col in df.columns:
+        c_low = str(col).lower().strip()
+        for k in kulcsszavak:
+            if c_low == k or k in c_low:
+                return col
+    return None
 
 def beolvas_kategoria_osszesito(fajl):
-    """Beolvassa akár a Kategoria_Osszesito munkalapot, akár a Számlázz.hu tételes bejövő exportot."""
     df = beolvas_tablazat_fajl(fajl)
-    oszlopok_lower = [str(c).lower() for c in df.columns]
+    tetel_col = keres_oszlop(df, ["tétel", "tetel", "megnevezés", "megnevezes"])
+    menny_col = keres_oszlop(df, ["mennyiség", "mennyiseg"])
+    brutto_col = keres_oszlop(df, ["bruttó ár", "brutto ar", "bruttó", "brutto"])
+    szamla_col = keres_oszlop(df, ["számlaszám", "szamlaszam"])
 
-    # Ha Számlázz.hu tételes bejövő export (van 'Tétel' és 'Mennyiség' oszlopa)
-    if "tétel" in oszlopok_lower and "mennyiség" in oszlopok_lower:
-        t_col = df.columns[oszlopok_lower.index("tétel")]
-        m_col = df.columns[oszlopok_lower.index("mennyiség")]
-        b_col = df.columns[oszlopok_lower.index("bruttó ár")] if "bruttó ár" in oszlopok_lower else None
+    # Ha Számlázz.hu tételes bejövő export
+    if tetel_col is not None and menny_col is not None:
+        if szamla_col is not None:
+            df = df[df[szamla_col].notna()].copy()
+        df = df[df[tetel_col].notna()].copy()
+        df[tetel_col] = df[tetel_col].astype(str).str.strip()
+        df = df[~df[tetel_col].str.lower().str.startswith("összesen")].copy()
+        df = df[~df[tetel_col].str.lower().str.contains("transport|fuvardíj|szállítás", regex=True)].copy()
 
-        if "Számlaszám" in df.columns:
-            df = df[df["Számlaszám"].notna()].copy()
-        df = df[df[t_col].notna()].copy()
-        df[t_col] = df[t_col].astype(str).str.strip()
-        df = df[~df[t_col].str.lower().str.startswith("összesen")].copy()
-        df = df[~df[t_col].str.lower().str.contains("transport|fuvardíj|szállítás", regex=True)].copy()
-
-        df["Összes darabszám"] = pd.to_numeric(df[m_col], errors="coerce").fillna(0).round().astype(int)
-        df["Bekerülési összérték (Ft)"] = df[b_col].apply(szamra_konvertal).round().astype(int) if b_col else 0
+        df["Összes darabszám"] = df[menny_col].apply(szamra_konvertal).round().astype(int)
+        df["Bekerülési összérték (Ft)"] = df[brutto_col].apply(szamra_konvertal).round().astype(int) if brutto_col else 0
         df["Tervezett haszon (Ft)"] = (df["Bekerülési összérték (Ft)"] * 0.30).round().astype(int)
-        df["Kategória"] = df[t_col].apply(meghataroz_kategoria)
+        df["Kategória"] = df[tetel_col].apply(meghataroz_kategoria)
         return df.groupby("Kategória", as_index=False)[["Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"]].sum()
 
     # Különben saját Kategoria_Osszesito formátum
@@ -450,18 +473,23 @@ def beolvas_kategoria_osszesito(fajl):
 
 def beolvas_szamlazz_hu_export(fajl):
     df = beolvas_tablazat_fajl(fajl)
-    if "Számlaszám" in df.columns:
-        df = df[df["Számlaszám"].notna()].copy()
-    if "Tétel" not in df.columns:
-        raise ValueError("Nem található 'Tétel' oszlop a Számlázz.hu export fájlban!")
+    szamla_col = keres_oszlop(df, ["számlaszám", "szamlaszam"])
+    tetel_col = keres_oszlop(df, ["tétel", "tetel"])
+    menny_col = keres_oszlop(df, ["mennyiség", "mennyiseg"])
+    brutto_col = keres_oszlop(df, ["bruttó ár", "brutto ar", "bruttó", "brutto"])
 
-    df = df[df["Tétel"].notna()].copy()
-    df["Tétel"] = df["Tétel"].astype(str).str.strip()
-    df = df[~df["Tétel"].str.lower().str.startswith("összesen")].copy()
+    if szamla_col is not None:
+        df = df[df[szamla_col].notna()].copy()
+    if tetel_col is None:
+        raise ValueError(f"Nem található 'Tétel' oszlop! Talált oszlopok: {', '.join(df.columns)}")
 
-    df["Eladott_db"] = pd.to_numeric(df["Mennyiség"], errors="coerce").fillna(0)
-    df["Brutto_ar_Ft"] = df["Bruttó ár"].apply(szamra_konvertal) if "Bruttó ár" in df.columns else 0
-    df["Kategória"] = df["Tétel"].apply(meghataroz_kategoria)
+    df = df[df[tetel_col].notna()].copy()
+    df[tetel_col] = df[tetel_col].astype(str).str.strip()
+    df = df[~df[tetel_col].str.lower().str.startswith("összesen")].copy()
+
+    df["Eladott_db"] = df[menny_col].apply(szamra_konvertal) if menny_col else 0
+    df["Brutto_ar_Ft"] = df[brutto_col].apply(szamra_konvertal) if brutto_col else 0
+    df["Kategória"] = df[tetel_col].apply(meghataroz_kategoria)
 
     osszesitett = df.groupby("Kategória", as_index=False).agg(
         Eladott_db=("Eladott_db", "sum"),
@@ -474,17 +502,23 @@ def beolvas_szamlazz_hu_export(fajl):
 def beolvas_bejovo_szamlalista(fajl):
     """Beolvassa a Számlázz.hu Bejövő számlák alap listáját (Kiállító, Nettó, Áfa, Bruttó) ellenőrzéshez."""
     df = beolvas_tablazat_fajl(fajl)
-    if "Kiállító" not in df.columns or "Számlaszám" not in df.columns:
-        raise ValueError("Ez nem a Számlázz.hu Bejövő számlák listája (hiányzik a 'Kiállító' vagy 'Számlaszám' oszlop)!")
+    szamla_col = keres_oszlop(df, ["számlaszám", "szamlaszam"])
+    kiallito_col = keres_oszlop(df, ["kiállító", "kiallito", "partner", "eladó", "elado"])
+    netto_col = keres_oszlop(df, ["nettó", "netto"])
+    brutto_col = keres_oszlop(df, ["bruttó", "brutto"])
+    datum_col = keres_oszlop(df, ["teljesítés", "teljesites", "kelt"])
 
-    df = df[df["Számlaszám"].notna() & df["Kiállító"].notna()].copy()
-    df["Számlaszám"] = df["Számlaszám"].astype(str).str.strip()
-    df["Kiállító"] = df["Kiállító"].astype(str).str.strip()
+    if kiallito_col is None or szamla_col is None:
+        raise ValueError(f"Nem ismerhető fel a Bejövő számlák lista! Talált oszlopok: {', '.join(df.columns)}")
+
+    df = df[df[szamla_col].notna() & df[kiallito_col].notna()].copy()
+    df["Számlaszám"] = df[szamla_col].astype(str).str.strip()
+    df["Kiállító"] = df[kiallito_col].astype(str).str.strip()
     df = df[~df["Számlaszám"].str.lower().str.contains("összesen")].copy()
 
-    df["Nettó_Ft"] = df["Nettó"].apply(szamra_konvertal).round().astype(int)
-    df["Bruttó_Ft"] = df["Bruttó"].apply(szamra_konvertal).round().astype(int)
-    df["Dátum"] = df["Teljesítés"].astype(str) if "Teljesítés" in df.columns else ""
+    df["Nettó_Ft"] = df[netto_col].apply(szamra_konvertal).round().astype(int) if netto_col else 0
+    df["Bruttó_Ft"] = df[brutto_col].apply(szamra_konvertal).round().astype(int) if brutto_col else 0
+    df["Dátum"] = df[datum_col].astype(str) if datum_col else ""
 
     def tipus_besorolas(kiallito):
         k_low = kiallito.lower()
@@ -516,7 +550,6 @@ with st.sidebar:
     )
     sablon_feltoltve = st.file_uploader("Saját sablon.xlsx (opcionális)", type=["xlsx"])
 
-# FŐ MENÜ: 3 FÜL (NAPI KALKULÁCIÓ, KÉSZLET ÖSSZEVETÉS, BEJÖVŐ SZÁMLA ELLENŐRZÉS)
 fo_mod = st.radio(
     "Válassz funkciót:",
     [
