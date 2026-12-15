@@ -45,8 +45,9 @@ KATEGORIA_SZOTAR = {
     "anthurium": "Anthurium (Flamingóvirág)",
     "flamingo": "Anthurium (Flamingóvirág)",
     "ant ": "Anthurium (Flamingóvirág)",
-    "spathiphyllum": "Spathiphyllum (Vitorlavirág)",
-    "spathy": "Spathiphyllum (Vitorlavirág)",
+    "spathiphyllum": "Spathiphyllum",
+    "spatiphyllum": "Spathiphyllum",
+    "spathy": "Spathiphyllum",
     "picea": "Fenyő / Örökzöld",
     "chamaecyparis": "Fenyő / Örökzöld",
     "araucaria": "Fenyő / Örökzöld",
@@ -63,7 +64,8 @@ def meghataroz_kategoria(nev):
     for kulcsszo, kat in KATEGORIA_SZOTAR.items():
         if kulcsszo in nev_kis:
             return kat
-    return "Egyéb növény"
+    # Ha nincs a szótárban, akkor sem "Egyéb növény"-be teszi, hanem megtartja az eredeti nevet!
+    return str(nev).strip()
 
 def magyar_most():
     return datetime.now(ZoneInfo("Europe/Budapest"))
@@ -72,7 +74,6 @@ def kerekített_nyitasi_idopont():
     """Aktuális magyar idő + 2 óra 30 perc, 15 perces időközre kerekítve."""
     most = magyar_most()
     cel = most + timedelta(hours=2, minutes=30)
-    # 15 percre kerekítés (legközelebbi negyedórára)
     ossz_perc = cel.hour * 60 + cel.minute + (cel.second / 60.0)
     kerek_perc = round(ossz_perc / 15) * 15
     ora = (kerek_perc // 60) % 24
@@ -305,7 +306,7 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
         for oszlop in ["C", "D", "J", "O", "Q"]:
             ws[f"{oszlop}{r_sum}"].number_format = egesz_formatum
 
-    # 2. MUNKALAP: HAVI KATEGÓRIA ÖSSZESÍTŐ
+    # 2. MUNKALAP: HAVI KATEGÓRIA ÖSSZESÍTŐ (A táblázatban szerkesztett kategóriát használja!)
     ws_kat = wb.create_sheet(title="Kategoria_Osszesito")
     ws_kat.append(["Hónap", "Kategória", "Összes darabszám", "Bekerülési összérték (Ft)", "Tervezett haszon (Ft)"])
     for cell in ws_kat[1]:
@@ -314,7 +315,7 @@ def general_excel(adat_sorok, eur_arfolyam, szallitasi_keret, banki_dij, sablon_
     aktualis_honap = magyar_most().strftime("%Y.%m")
     kat_osszesites = {}
     for sor in adat_sorok:
-        kat = meghataroz_kategoria(sor['name'])
+        kat = sor.get("kategoria") or meghataroz_kategoria(sor['name'])
         db = round(sor['num'] * sor['pieces'])
         arfolyam_szorzo = eur_arfolyam if sor.get('penznem', 'EUR') == 'EUR' else 1.0
         brutto_egyseg = round(sor['price'] * arfolyam_szorzo * sor.get('afa', 1.27))
@@ -540,7 +541,7 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA (OPCIONÁLIS NYITÁSI ÜZENET + KÜLÖN SOROS ÁRAK)
+    # 5. LÉPÉS: LETISZTULT VIBER ÁRLISTA MEGOSZTÁSA
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     
     nyitasi_idopont = kerekített_nyitasi_idopont()
