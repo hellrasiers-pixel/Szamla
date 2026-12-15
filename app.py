@@ -12,8 +12,13 @@ from zoneinfo import ZoneInfo
 from PIL import Image
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill, Font, Alignment
-from google import genai
-from google.genai import types
+
+try:
+    from google import genai
+    from google.genai import types
+    HAS_GENAI = True
+except ImportError:
+    HAS_GENAI = False
 
 st.set_page_config(
     page_title="Virág Rendelés & Készlet App",
@@ -204,7 +209,6 @@ if "banki_dij_ft" not in st.session_state:
 if "korabbi_kategoria_df" not in st.session_state:
     st.session_state["korabbi_kategoria_df"] = None
 
-# 2. és 3. fül memóriája, hogy fülváltáskor se vesszen el semmi!
 if "keszlet_beszerzes_df" not in st.session_state:
     st.session_state["keszlet_beszerzes_df"] = None
 if "keszlet_eladas_df" not in st.session_state:
@@ -246,7 +250,7 @@ with st.sidebar:
         step=0.5
     )
 
-# === FŐ NAVIGÁCIÓ (Állapotmegőrző választó) ===
+# === FŐ NAVIGÁCIÓ ===
 st.title("🌿 Virág Rendelés & Készlet App")
 
 aktiv_ful = st.radio(
@@ -377,7 +381,6 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                 st.warning("⚠️ A fotók beolvasásához add meg a Google Gemini API kulcsodat a bal oldali ⚙️ Beállítások menüben!")
             else:
                 if st.button("🔍 Új számlafotók kiolvasása", type="primary"):
-                    client = genai.Client(api_key=api_key)
                     uj_kep_volt = False
                     for kep in kepek:
                         kep_id = f"img_{kep.name}_{kep.size}"
@@ -410,23 +413,53 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                                 """
                                 valasz_szoveg = None
                                 utolso_hiba = None
-                                for modell in ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]:
-                                    try:
-                                        resp = client.models.generate_content(
-                                            model=modell,
-                                            contents=[
-                                                types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
-                                                prompt
-                                            ],
-                                            config=types.GenerateContentConfig(
-                                                response_mime_type="application/json"
+
+                                if HAS_GENAI:
+                                    client = genai.Client(api_key=api_key)
+                                    for modell in ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]:
+                                        try:
+                                            resp = client.models.generate_content(
+                                                model=modell,
+                                                contents=[
+                                                    types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                                                    prompt
+                                                ],
+                                                config=types.GenerateContentConfig(
+                                                    response_mime_type="application/json"
+                                                )
                                             )
-                                        )
-                                        valasz_szoveg = resp.text
-                                        break
-                                    except Exception as me:
-                                        utolso_hiba = me
-                                        continue
+                                            valasz_szoveg = resp.text
+                                            break
+                                        except Exception as me:
+                                            utolso_hiba = me
+                                            continue
+                                else:
+                                    import base64
+                                    b64_img = base64.b64encode(img_bytes).decode("utf-8")
+                                    for modell in ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]:
+                                        try:
+                                            api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent?key={api_key}"
+                                            payload = {
+                                                "contents": [{
+                                                    "parts": [
+                                                        {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}},
+                                                        {"text": prompt}
+                                                    ]
+                                                }],
+                                                "generationConfig": {"responseMimeType": "application/json"}
+                                            }
+                                            req = urllib.request.Request(
+                                                api_url,
+                                                data=json.dumps(payload).encode("utf-8"),
+                                                headers={"Content-Type": "application/json"}
+                                            )
+                                            with urllib.request.urlopen(req, timeout=30) as resp:
+                                                res_json = json.loads(resp.read().decode("utf-8"))
+                                                valasz_szoveg = res_json["candidates"][0]["content"]["parts"][0]["text"]
+                                                break
+                                        except Exception as me:
+                                            utolso_hiba = me
+                                            continue
 
                                 if not valasz_szoveg:
                                     raise RuntimeError(f"Nem sikerült elérni az AI modellt: {utolso_hiba}")
@@ -497,7 +530,6 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
             key="tetelek_editor"
         )
 
-        # Számítások elvégzése
         suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"]).sum()
         
         beker_brutto_lista = []
@@ -533,13 +565,11 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
         szerkesztett_df["Eladási ár (Ft)"] = eladasi_ar_lista
         szerkesztett_df["Össz. haszon (Ft)"] = haszon_osszes_lista
 
-        # Összesítő metrikák
         m1, m2, m3 = st.columns(3)
         m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
         m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
         m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
 
-        # === OPCIONÁLIS KORÁBBI HAVI KATEGÓRIA ÖSSZESÍTŐ GÖNGYÖLÍTÉSE ===
         with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
             st.caption("Ha a hónapban már töltöttél le összesítőt, töltsd fel ide, és a program hozzáadja a mostani darabszámokat!")
             korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
@@ -551,7 +581,6 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                 except Exception as e:
                     st.error(f"Nem található 'Kategoria_Osszesito' munkalap a fájlban: {e}")
 
-        # Kategória összesítő tábla összeállítása
         akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
             Beszerzett_db=("Összes db", "sum"),
             Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
@@ -564,7 +593,6 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                 osszevont = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat])
                 akt_kat = osszevont.groupby("Kategória", as_index=False).sum()
 
-        # === EXCEL GENERÁLÁS (TIZEDESJEGYEK NÉLKÜL) ===
         wb = Workbook()
         ws = wb.active
         ws.title = "Kalkulacio"
@@ -638,7 +666,6 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
         ws[f"D{sor_szkt}"].number_format = "#,##0"
         ws[f"D{sor_szkt}"].font = Font(bold=True)
 
-        # 2. Munkalap: Kategória Összesítő
         ws2 = wb.create_sheet(title="Kategoria_Osszesito")
         ws2.append(["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"])
         for c in range(1, 5):
@@ -828,7 +855,6 @@ elif aktiv_ful == "📊 Készlet & Eladás Összevetés":
                 st.session_state["keszlet_eladas_df"] = None
                 st.rerun()
 
-    # Összevetés megjelenítése
     df_b = st.session_state["keszlet_beszerzes_df"]
     df_e = st.session_state["keszlet_eladas_df"]
 
@@ -868,7 +894,6 @@ elif aktiv_ful == "📊 Készlet & Eladás Összevetés":
             hide_index=True
         )
 
-        # Letölthető készletmérleg Excel
         wb_k = Workbook()
         ws_k = wb_k.active
         ws_k.title = "Szabad_Keszlet"
@@ -1007,7 +1032,6 @@ elif aktiv_ful == "🧾 Bejövő Számla Ellenőrző":
             disabled=["Dátum", "Számlaszám", "Kiállító", "Típus", "Nettó (Ft)", "Bruttó (Ft)"],
             key="ell_editor"
         )
-        # Pipák mentése a session_state-be, hogy fülváltáskor megmaradjanak
         for _, r in szerk_ell.iterrows():
             st.session_state["pipalt_szamlak"][r["Számlaszám"]] = bool(r["Feldolgozva"])
         st.session_state["ellenorzo_bejovo_df"].loc[noveny_df.index, "Feldolgozva"] = szerk_ell["Feldolgozva"]
