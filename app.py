@@ -2,7 +2,6 @@ import io
 import os
 import re
 import json
-import urllib.parse
 from datetime import datetime, timedelta
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -501,7 +500,7 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA (WARNING-MENTES, NATÍV MEGOLDÁS)
+    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA (TELJES LISTA KÜLDÉSRE KÉSZEN)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
@@ -525,14 +524,13 @@ if st.session_state["osszes_tetel"]:
             st.session_state["viber_egyedi_szoveg"] = vegso_viber_szoveg
             st.success("Frissítve!")
 
-    # Tiszta, warning-mentes másolás doboz (jobb felső sarokban beépített Másolás ikonnal) + Viber indító gomb
-    st.caption("👇 Koppints a doboz jobb felső sarkában lévő **Másolás ikonra** (így a teljes lista a vágólapra kerül), majd nyomj a lila **Viber megnyitása** gombra:")
+    st.info("👇 **Így küldöd el a teljes listát 2 koppintással:**\n1. Koppints az alábbi szövegdoboz jobb felső sarkában a **Másolás (két kis lap) ikonra**!\n2. Nyisd meg a **Vibert**, lépj be a csoportba, és nyomj a **Beillesztés (Paste)** gombra!")
     st.code(vegso_viber_szoveg, language=None)
 
-    viber_link = f"viber://forward?text={urllib.parse.quote(vegso_viber_szoveg[:160])}"
+    # Üres Viber indító link: így nem teszi be az első 4 csonka sort, csak megnyitja a Vibert, és egyből be tudod illeszteni a teljes vágólapot!
     st.link_button(
-        label="🟣 Viber megnyitása (Csoport kiválasztása)",
-        url=viber_link,
+        label="🟣 Viber megnyitása (Teljes lista beillesztéséhez)",
+        url="viber://",
         type="primary",
         width="stretch"
     )
