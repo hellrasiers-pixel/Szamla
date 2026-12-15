@@ -8,7 +8,6 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import streamlit as st
-import streamlit.components.v1 as components
 import pandas as pd
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill, Font
@@ -502,7 +501,7 @@ if st.session_state["osszes_tetel"]:
 
     vegleges_sorok = szerkesztett_df.to_dict(orient="records")
 
-    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA (NAGY GOMBBAL + NATÍV MEGOSZTÁSSAL)
+    # 5. LÉPÉS: VIBER ÁRLISTA MEGOSZTÁSA (WARNING-MENTES, NATÍV MEGOLDÁS)
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
     mutassa_db = st.checkbox("Darabszámok (készlet) is látszódjanak a Viber üzenetben", value=True)
     alap_viber_szoveg = general_viber_szoveg(vegleges_sorok, eur_arfolyam, alap_szkt, banki_dij, mutassa_db=mutassa_db)
@@ -522,67 +521,21 @@ if st.session_state["osszes_tetel"]:
     with col_v_btn:
         st.write("")
         st.write("")
-        if st.button("✅ Szerkesztés frissítése", type="secondary", use_container_width=True):
+        if st.button("✅ Szerkesztés frissítése", type="secondary", width="stretch"):
             st.session_state["viber_egyedi_szoveg"] = vegso_viber_szoveg
             st.success("Frissítve!")
 
-    # Két külön nagy, mobilbarát gomb: 1. Natív megosztás / másolás, 2. Közvetlen Viber nyitás
-    szoveg_json = json.dumps(vegso_viber_szoveg)
-    html_gombok = f"""
-    <div style="display: flex; flex-direction: column; gap: 10px; font-family: sans-serif;">
-        <button onclick="megosztasVagyMasolas()" style="
-            width: 100%;
-            background-color: #7360f2;
-            color: white;
-            border: none;
-            padding: 16px 20px;
-            font-size: 16px;
-            font-weight: bold;
-            border-radius: 10px;
-            cursor: pointer;
-        ">🟣 Küldés / Másolás Viberbe (Teljes lista)</button>
-        <p id="statusz" style="color: #2e7d32; font-size: 14px; margin: 0; text-align: center; font-weight: bold;"></p>
-    </div>
-    <script>
-    async function megosztasVagyMasolas() {{
-        const szoveg = {szoveg_json};
-        const statuszEl = document.getElementById("statusz");
-        
-        // Először mindig bemásoljuk a vágólapra, hogy biztosan meglegyen a teljes szöveg
-        try {{
-            await navigator.clipboard.writeText(szoveg);
-            statuszEl.innerText = "✅ Teljes árlista a vágólapon!";
-        }} catch (err) {{
-            // Tartalék másolás régebbi böngészőkhöz
-            const ta = document.createElement("textarea");
-            ta.value = szoveg;
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand("copy");
-            document.body.removeChild(ta);
-            statuszEl.innerText = "✅ Teljes árlista a vágólapon!";
-        }}
+    # Tiszta, warning-mentes másolás doboz (jobb felső sarokban beépített Másolás ikonnal) + Viber indító gomb
+    st.caption("👇 Koppints a doboz jobb felső sarkában lévő **Másolás ikonra** (így a teljes lista a vágólapra kerül), majd nyomj a lila **Viber megnyitása** gombra:")
+    st.code(vegso_viber_szoveg, language=None)
 
-        // Mobilon a natív megosztó ablakot hívjuk meg (ott a Viber ikonra nyomva a teljes szöveget átadja!)
-        if (navigator.share) {{
-            try {{
-                await navigator.share({{
-                    title: "Friss virág árlista",
-                    text: szoveg
-                }});
-                return;
-            }} catch (e) {{
-                // Ha a felhasználó bezárta a megosztót, megyünk tovább a Viber linkre
-            }}
-        }}
-
-        // Ha nincs natív megosztó, megnyitjuk a Vibert (a vágólapról csak be kell illeszteni)
-        window.open("viber://forward?text=" + encodeURIComponent(szoveg.substring(0, 150)), "_blank");
-    }}
-    </script>
-    """
-    components.html(html_gombok, height=90)
-    st.caption("💡 Mobilon a lila gomb megnyitja a telefon saját megosztó ablakát (válaszd ki a **Viber** ikont, és a teljes listát átadja!), és egyúttal a vágólapra is másolja.")
+    viber_link = f"viber://forward?text={urllib.parse.quote(vegso_viber_szoveg[:160])}"
+    st.link_button(
+        label="🟣 Viber megnyitása (Csoport kiválasztása)",
+        url=viber_link,
+        type="primary",
+        width="stretch"
+    )
 
     st.subheader("📊 Havi Kategória Összesítő (Előnézet)")
     szerkesztett_df["Ossz_db"] = (szerkesztett_df["num"] * szerkesztett_df["pieces"]).round().astype(int)
