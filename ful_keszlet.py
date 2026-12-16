@@ -175,4 +175,3 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
             type="primary",
             use_container_width=True
         )
-v
