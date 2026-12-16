@@ -28,6 +28,15 @@ def megjelenit_viber_blokk(szerkesztett_df):
             value=False
         )
 
+    penznem_mod = "Csak Ft (HUF)"
+    if angol_e:
+        penznem_mod = st.radio(
+            "Ár megjelenítése / Currency display:",
+            ["Csak LEI (RON)", "LEI + HUF együtt", "Csak HUF"],
+            horizontal=True,
+            key="viber_penznem"
+        )
+
     nyitasi_szoveg = ""
     if nyitasi_uzenet_kell:
         ido = kerekitett_nyitasi_ido()
@@ -55,7 +64,7 @@ def megjelenit_viber_blokk(szerkesztett_df):
     sorok.extend([fejlec, ""])
 
     db_egyseg = "pcs" if angol_e else "db"
-    ar_egyseg = "HUF/pc" if angol_e else "Ft/db"
+    ron_arf = float(st.session_state.get("ron_arfolyam_input", 76.0))
 
     tiszta_tetelek = []
     for _, row in szerkesztett_df.iterrows():
@@ -65,10 +74,21 @@ def megjelenit_viber_blokk(szerkesztett_df):
 
     tiszta_tetelek.sort(key=lambda x: x[0].lower())
 
-    for nev, db, ar in tiszta_tetelek:
-        ar_str = f"{ar:,}".replace(",", nbsp)
+    for nev, db, ar_ft in tiszta_tetelek:
+        ar_ft_str = f"{ar_ft:,}".replace(",", nbsp)
+        ar_lei = ar_ft / ron_arf if ron_arf > 0 else 0
+        ar_lei_str = f"{ar_lei:,.2f}".replace(",", nbsp)
+
+        if not angol_e or penznem_mod == "Csak HUF":
+            egyseg = "HUF/pc" if angol_e else "Ft/db"
+            ar_kijelzes = f"{ar_ft_str}{nbsp}{egyseg}"
+        elif penznem_mod == "Csak LEI (RON)":
+            ar_kijelzes = f"{ar_lei_str}{nbsp}LEI/pc"
+        else:
+            ar_kijelzes = f"{ar_lei_str}{nbsp}LEI/pc ({ar_ft_str}{nbsp}HUF)"
+
         sorok.append(f"🌿 *{nev}* ({db}{nbsp}{db_egyseg})" if mutat_db else f"🌿 *{nev}*")
-        sorok.extend([f"   🏷️ *{ar_str}{nbsp}{ar_egyseg}*", ""])
+        sorok.extend([f"   🏷️ *{ar_kijelzes}*", ""])
 
     viber_szoveg = "\n".join(sorok).strip()
     with st.expander("✏️ Árlista szövegének módosítása küldés előtt"):
