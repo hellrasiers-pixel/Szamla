@@ -395,6 +395,54 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                 if fajl_id in st.session_state["feldolgozott_fajlok"]:
                     continue
                 try:
+                                    try:
+                    xl_check = pd.ExcelFile(f)
+                    if "Kalkulacio" in xl_check.sheet_names:
+                        df_mentett = xl_check.parse("Kalkulacio")
+                        for _, row in df_mentett.iterrows():
+                            nev = str(row.get("Terméknév", "")).strip()
+                            if not nev or nev.lower() == "nan":
+                                continue
+                            box = int(round(szamra_konvertal(row.get("Box", 1)))) or 1
+                            db_box = int(round(szamra_konvertal(row.get("Db/Box", 1)))) or 1
+                            osszes_db = box * db_box
+                            alapar = szamra_konvertal(row.get("Alapár", 0))
+                            suly = szamra_konvertal(row.get("Súlyozás", 0))
+                            hossz = szamra_konvertal(row.get("Hossz", 0))
+                            cserep = str(row.get("Cserép", "")).strip() if pd.notna(row.get("Cserép")) else ""
+                            kat = str(row.get("Kategória", "")).strip() if pd.notna(row.get("Kategória")) and str(row.get("Kategória")).strip() else kategoria_felismeres(nev)
+                            mentett_eladasi = int(round(szamra_konvertal(row.get("Eladási ár (+30%)", 0))))
+
+                            # Külföldi (EUR) vagy magyar (Ft) tétel felismerése az alapár nagyságából
+                            eur_sz = eur_arfolyam if 0 < alapar < 100 else 1.0
+
+                            st.session_state["tetelek"].append({
+                                "Terméknév": nev,
+                                "Kategória": kat,
+                                "Egység (Box)": box,
+                                "Db / Egység": db_box,
+                                "Összes db": osszes_db,
+                                "Cserép": cserep,
+                                "Hossz": hossz,
+                                "Alapár": alapar,
+                                "EUR szorzó": eur_sz,
+                                "ÁFA szorzó": 1.27,
+                                "Súlyozás": suly,
+                                "Haszon szorzó": 1.30,
+                                "Fix eladási ár": mentett_eladasi
+                            })
+
+                        # Az elmentett SZKT kiolvasása a táblázat aljáról
+                        szkt_sorok = df_mentett[df_mentett["Box"].astype(str).str.strip() == "SZKT"]
+                        if not szkt_sorok.empty:
+                            mentett_szkt = int(round(szamra_konvertal(szkt_sorok.iloc[0].get("Összes db", 0))))
+                            if mentett_szkt > 0:
+                                st.session_state["szkt_ft"] = mentett_szkt
+
+                        st.session_state["feldolgozott_fajlok"].add(fajl_id)
+                        uj_beolvasva = True
+                        continue
+
                     df_raw = pd.read_excel(f, sheet_name=0, header=None)
                     fejlec = []
                     fejlec_idx = 0
