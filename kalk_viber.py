@@ -59,7 +59,7 @@ def megjelenit_viber_blokk(szerkesztett_df):
 
     for _, row in szerkesztett_df.iterrows():
         nev = str(row["Terméknév"]).strip()
-        nev = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/]*", "", nev).strip(" -:/;")
+        nev = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", nev).strip(" -:/;,")
         db = int(row["Összes db"])
         ar_str = f"{int(row['Eladási ár (Ft)']):,}".replace(",", nbsp)
         sorok.append(f"🌿 *{nev}* ({db}{nbsp}{db_egyseg})" if mutat_db else f"🌿 *{nev}*")
