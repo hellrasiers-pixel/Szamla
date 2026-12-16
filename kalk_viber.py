@@ -1,3 +1,4 @@
+import re
 import streamlit as st
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -56,15 +57,13 @@ def megjelenit_viber_blokk(szerkesztett_df):
     db_egyseg = "pcs" if angol_e else "db"
     ar_egyseg = "HUF/pc" if angol_e else "Ft/db"
 
-        for _, row in szerkesztett_df.iterrows():
+    for _, row in szerkesztett_df.iterrows():
         nev = str(row["Terméknév"]).strip()
-        # Kiszedi a 06,02 / 06.02 / 0602... vámtarifaszámot akkor is, ha betűhöz tapad
         nev = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/]*", "", nev).strip(" -:/;")
         db = int(row["Összes db"])
         ar_str = f"{int(row['Eladási ár (Ft)']):,}".replace(",", nbsp)
-        sorok.append(f"🌿 *{nev}* ({db}{nbsp}db)" if mutat_db else f"🌿 *{nev}*")
-        sorok.extend([f"   🏷️ *{ar_str}{nbsp}Ft/db*", ""])
-
+        sorok.append(f"🌿 *{nev}* ({db}{nbsp}{db_egyseg})" if mutat_db else f"🌿 *{nev}*")
+        sorok.extend([f"   🏷️ *{ar_str}{nbsp}{ar_egyseg}*", ""])
 
     viber_szoveg = "\n".join(sorok).strip()
     with st.expander("✏️ Árlista szövegének módosítása küldés előtt"):
