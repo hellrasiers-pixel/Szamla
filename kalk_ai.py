@@ -7,6 +7,8 @@ import urllib.error
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+API_ALAP = "https://" + "https://googleapis.com"
+
 def kerekitett_nyitasi_ido():
     most = datetime.now(ZoneInfo("Europe/Budapest"))
     cel = most + timedelta(hours=2, minutes=30)
@@ -20,8 +22,7 @@ def kerekitett_nyitasi_ido():
 def elerheto_gemini_modellek(api_kulcs):
     alap_lista = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash"]
     try:
-        url = "https://googleapis.com"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "x-goog-api-key": api_kulcs.strip()})
+        req = urllib.request.Request(API_ALAP, headers={"User-Agent": "Mozilla/5.0", "x-goog-api-key": api_kulcs.strip()})
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         talalt = [
@@ -58,7 +59,7 @@ def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
 
     utolso_hiba = "Ismeretlen hiba"
     for modell in modellek:
-        api_url = f"https://googleapis.com{modell}:generateContent"
+        api_url = f"{API_ALAP}/{modell}:generateContent"
         for _ in range(2):
             try:
                 req = urllib.request.Request(api_url, data=payload_bytes, headers={"Content-Type": "application/json", "x-goog-api-key": kulcs})
