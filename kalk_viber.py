@@ -29,13 +29,22 @@ def megjelenit_viber_blokk(szerkesztett_df):
         )
 
     penznem_mod = "Csak Ft (HUF)"
+    netto_eu_e = False
     if angol_e:
-        penznem_mod = st.radio(
-            "Ár megjelenítése / Currency display:",
-            ["Csak LEI (RON)", "LEI + HUF együtt", "Csak HUF"],
-            horizontal=True,
-            key="viber_penznem"
-        )
+        ac1, ac2 = st.columns([2, 1])
+        with ac1:
+            penznem_mod = st.radio(
+                "Ár megjelenítése / Currency display:",
+                ["Csak LEI (RON)", "LEI + HUF együtt", "Csak HUF"],
+                horizontal=True,
+                key="viber_penznem"
+            )
+        with ac2:
+            netto_eu_e = st.checkbox(
+                "0% ÁFA / Nettó ár (EU vevő)",
+                value=True,
+                key="viber_netto_eu"
+            )
 
     nyitasi_szoveg = ""
     if nyitasi_uzenet_kell:
@@ -56,11 +65,11 @@ def megjelenit_viber_blokk(szerkesztett_df):
         sorok.extend([nyitasi_szoveg.strip(), ""])
 
     datum_szep = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d.")
-    fejlec = (
-        f"🌸 *Our current selection ({datum_szep}):*"
-        if angol_e else
-        f"🌸 *Aktuális kínálatunk ({datum_szep}):*"
-    )
+    if angol_e:
+        afa_jelzes = " - 0% VAT" if netto_eu_e else ""
+        fejlec = f"🌸 *Our current selection ({datum_szep}{afa_jelzes}):*"
+    else:
+        fejlec = f"🌸 *Aktuális kínálatunk ({datum_szep}):*"
     sorok.extend([fejlec, ""])
 
     db_egyseg = "pcs" if angol_e else "db"
@@ -74,7 +83,9 @@ def megjelenit_viber_blokk(szerkesztett_df):
 
     tiszta_tetelek.sort(key=lambda x: x[0].lower())
 
-    for nev, db, ar_ft in tiszta_tetelek:
+    for nev, db, ar_brutto_ft in tiszta_tetelek:
+        # Ha EU-s 0% ÁFA mód aktív, visszaszámoljuk nettóra (/ 1.27)
+        ar_ft = round(ar_brutto_ft / 1.27) if (angol_e and netto_eu_e) else ar_brutto_ft
         ar_ft_str = f"{ar_ft:,}".replace(",", nbsp)
         ar_lei = ar_ft / ron_arf if ron_arf > 0 else 0
         ar_lei_str = f"{ar_lei:,.2f}".replace(",", nbsp)
