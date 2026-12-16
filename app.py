@@ -113,7 +113,7 @@ NEM_NOVENY_BESZALLITOK = [
     "mega-truck", "nav ", "könyvel", "bank", "biztosít", "posta"
 ]
 
-ddef kategoria_felismeres(nev):
+def kategoria_felismeres(nev):
     return okos_kategoria_felismeres(nev, KATEGORIA_SZOTAR)
 
 
