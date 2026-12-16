@@ -48,6 +48,7 @@ def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
     1. Ha a számlán százalékos kedvezmény van feltüntetve (pl. 15% kedvezmény vagy /1,1), már a kedvezménnyel csökkentett egységárat add meg!
     2. Ha a számla nettó árakat tartalmaz (pl. magyar ÁFÁ-s számla), az afa_szorzo legyen 1.27, ha már bruttó végár vagy kézzel írott lista, akkor 1.0.
     3. A szállítási / fuvardíj sorokat hagyd ki (vagy ne termékként vedd fel).
+    4. A vámtarifaszámokat (pl. 06,02, 06.02, 0602, 0603...) hagyd ki a terméknévből!
     Válaszolj KIZÁRÓLAG egy érvényes JSON tömbbel (lista), ilyen mezőkkel minden tételhez:
     [{"termeknev": "Növény pontos neve", "mennyiseg": 10, "egysegar_ft": 1500.0, "afa_szorzo": 1.27}]
     """
