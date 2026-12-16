@@ -395,7 +395,7 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                 if fajl_id in st.session_state["feldolgozott_fajlok"]:
                     continue
                 try:
-                                    try:
+                    try:
                     xl_check = pd.ExcelFile(f)
                     if "Kalkulacio" in xl_check.sheet_names:
                         df_mentett = xl_check.parse("Kalkulacio")
