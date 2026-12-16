@@ -393,8 +393,7 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
             for f in xls_fajlok:
                 fajl_id = f"xls_{f.name}_{f.size}"
                 if fajl_id in st.session_state["feldolgozott_fajlok"]:
-                    continue
-                try:
+                    continue  
                     try:
                     xl_check = pd.ExcelFile(f)
                     if "Kalkulacio" in xl_check.sheet_names:
