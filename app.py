@@ -392,9 +392,9 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
             uj_beolvasva = False
             for f in xls_fajlok:
                 fajl_id = f"xls_{f.name}_{f.size}"
-                if fajl_id in st.session_state["feldolgozott_fajlok"]:
-                    continue  
-                    try:
+                                if fajl_id in st.session_state["feldolgozott_fajlok"]:
+                    continue
+                try:
                     xl_check = pd.ExcelFile(f)
                     if "Kalkulacio" in xl_check.sheet_names:
                         df_mentett = xl_check.parse("Kalkulacio")
@@ -412,7 +412,6 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                             kat = str(row.get("Kategória", "")).strip() if pd.notna(row.get("Kategória")) and str(row.get("Kategória")).strip() else kategoria_felismeres(nev)
                             mentett_eladasi = int(round(szamra_konvertal(row.get("Eladási ár (+30%)", 0))))
 
-                            # Külföldi (EUR) vagy magyar (Ft) tétel felismerése az alapár nagyságából
                             eur_sz = eur_arfolyam if 0 < alapar < 100 else 1.0
 
                             st.session_state["tetelek"].append({
@@ -431,7 +430,6 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                                 "Fix eladási ár": mentett_eladasi
                             })
 
-                        # Az elmentett SZKT kiolvasása a táblázat aljáról
                         szkt_sorok = df_mentett[df_mentett["Box"].astype(str).str.strip() == "SZKT"]
                         if not szkt_sorok.empty:
                             mentett_szkt = int(round(szamra_konvertal(szkt_sorok.iloc[0].get("Összes db", 0))))
@@ -443,6 +441,7 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                         continue
 
                     df_raw = pd.read_excel(f, sheet_name=0, header=None)
+
                     fejlec = []
                     fejlec_idx = 0
                     for r_idx in range(min(5, len(df_raw))):
