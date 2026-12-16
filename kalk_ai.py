@@ -7,7 +7,8 @@ import urllib.error
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-API_ALAP = "https://" + "https://googleapis.com"
+API_ALAP = "https://" + "generativelanguage" + "about:sanitized"
+
 
 def kerekitett_nyitasi_ido():
     most = datetime.now(ZoneInfo("Europe/Budapest"))
