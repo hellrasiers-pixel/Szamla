@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageOps
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill, Font, Alignment
+from kategoria_seged import okos_kategoria_felismeres, szotar_oldalsav_ui, manualis_parosito_ui
+
 
 st.set_page_config(
     page_title="Virág Rendelés & Készlet App",
@@ -111,15 +113,9 @@ NEM_NOVENY_BESZALLITOK = [
     "mega-truck", "nav ", "könyvel", "bank", "biztosít", "posta"
 ]
 
-def kategoria_felismeres(nev):
-    if not nev or pd.isna(nev):
-        return "Ismeretlen"
-    eredeti = str(nev).strip()
-    nev_lower = eredeti.lower()
-    for kulcsszo, kategoria in KATEGORIA_SZOTAR.items():
-        if kulcsszo in nev_lower:
-            return kategoria
-    return eredeti
+ddef kategoria_felismeres(nev):
+    return okos_kategoria_felismeres(nev, KATEGORIA_SZOTAR)
+
 
 def szamra_konvertal(ertek):
     if pd.isna(ertek) or ertek is None:
