@@ -4,21 +4,17 @@ import numpy as np
 import io
 import re
 import json
+import time
+import base64
 import urllib.parse
 import urllib.request
+import urllib.error
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from PIL import Image
+from PIL import Image, ImageOps
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill, Font, Alignment
-
-try:
-    from google import genai
-    from google.genai import types
-    HAS_GENAI = True
-except ImportError:
-    HAS_GENAI = False
 
 st.set_page_config(
     page_title="Virág Rendelés & Készlet App",
@@ -138,7 +134,6 @@ def szamra_konvertal(ertek):
         return 0.0
 
 def tabla_beolvasas_biztosan(uploaded_file):
-    """Beolvassa a CSV, TSV, XLS vagy XLSX fájlt kódolástól és elválasztótól függetlenül."""
     name = uploaded_file.name.lower()
     raw_bytes = uploaded_file.getvalue()
     if name.endswith((".xls", ".xlsx")):
@@ -195,7 +190,110 @@ def kerekitett_nyitasi_ido():
     perc = kerekitett_percek % 60
     return f"{ora:02d}:{perc:02d}"
 
-# === SESSION STATE INICIALIZÁLÁS (Memória megőrzése fülváltáskor is) ===
+@st.cache_data(ttl=3600)
+def elerheto_gemini_modellek(api_kulcs):
+    """Lekéri az adott API kulccsal valóban elérhető Gemini modelleket."""
+    alap_lista = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+        "gemini-1.5-flash"
+    ]
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_kulcs.strip()}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        talalt = []
+        for m in data.get("models", []):
+            nev = m.get("name", "").replace("models/", "")
+            methods = m.get("supportedGenerationMethods", [])
+            if "generateContent" in methods and "flash" in nev.lower() and "audio" not in nev.lower() and "image" not in nev.lower():
+                talalt.append(nev)
+        if talalt:
+            # Preferáljuk a 2.5 / 2.0 / 3.x flash modelleket
+            rendezett = sorted(talalt, key=lambda x: (0 if "2.5-flash" in x else (1 if "2.0-flash" in x else 2), len(x)))
+            return rendezett
+    except Exception:
+        pass
+    return alap_lista
+
+def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
+    """Egyszerre több képet is képes elküldeni egyetlen kérésben a Gemini API-nak (így nincs túlterhelés)."""
+    kulcs = api_kulcs.strip()
+    modellek = elerheto_gemini_modellek(kulcs)
+
+    prompt = """
+    Elemezd a csatolt virág/növény számlákat vagy kézzel írott jegyzeteket (lehet több kép is)!
+    Nyerd ki belőlük az ÖSSZES növény- vagy terméktételt az összes képről egyetlen listába.
+    Szabályok:
+    1. Ha a számlán százalékos kedvezmény van feltüntetve (pl. 15% kedvezmény vagy /1,1), már a kedvezménnyel csökkentett egységárat add meg!
+    2. Ha a számla nettó árakat tartalmaz (pl. magyar ÁFÁ-s számla), az afa_szorzo legyen 1.27, ha már bruttó végár vagy kézzel írott lista, akkor 1.0.
+    3. A szállítási / fuvardíj sorokat hagyd ki (vagy ne termékként vedd fel).
+    Válaszolj KIZÁRÓLAG egy érvényes JSON tömbbel (lista), ilyen mezőkkel minden tételhez:
+    [
+      {
+        "termeknev": "Növény pontos neve",
+        "mennyiseg": 10,
+        "egysegar_ft": 1500.0,
+        "afa_szorzo": 1.27
+      }
+    ]
+    """
+
+    parts = []
+    for b in img_bytes_lista:
+        parts.append({
+            "inline_data": {
+                "mime_type": "image/jpeg",
+                "data": base64.b64encode(b).decode("utf-8")
+            }
+        })
+    parts.append({"text": prompt})
+
+    payload = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "temperature": 0.1
+        }
+    }
+    payload_bytes = json.dumps(payload).encode("utf-8")
+
+    utolso_hiba_reszlet = "Ismeretlen hiba"
+    for modell in modellek:
+        api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent?key={kulcs}"
+        for probalkozas in range(2):
+            try:
+                req = urllib.request.Request(
+                    api_url,
+                    data=payload_bytes,
+                    headers={"Content-Type": "application/json"}
+                )
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    res_json = json.loads(resp.read().decode("utf-8"))
+                    szoveg = res_json["candidates"][0]["content"]["parts"][0]["text"]
+                    return szoveg
+            except urllib.error.HTTPError as he:
+                err_body = ""
+                try:
+                    err_body = he.read().decode("utf-8", errors="ignore")
+                except Exception:
+                    pass
+                utolso_hiba_reszlet = f"HTTP {he.code} ({modell}): {err_body[:250]}"
+                if he.code == 429:
+                    time.sleep(3)
+                    continue
+                break
+            except Exception as ex:
+                utolso_hiba_reszlet = f"{modell}: {str(ex)}"
+                time.sleep(1)
+                continue
+
+    raise RuntimeError(utolso_hiba_reszlet)
+
+# === SESSION STATE INICIALIZÁLÁS ===
 if "tetelek" not in st.session_state:
     st.session_state["tetelek"] = []
 if "feldolgozott_fajlok" not in st.session_state:
@@ -208,6 +306,8 @@ if "banki_dij_ft" not in st.session_state:
     st.session_state["banki_dij_ft"] = 0
 if "korabbi_kategoria_df" not in st.session_state:
     st.session_state["korabbi_kategoria_df"] = None
+if "foto_uploader_key" not in st.session_state:
+    st.session_state["foto_uploader_key"] = 0
 
 if "keszlet_beszerzes_df" not in st.session_state:
     st.session_state["keszlet_beszerzes_df"] = None
@@ -280,6 +380,7 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
             st.session_state["transport_eur_osszeg"] = 0.0
             st.session_state["szkt_ft"] = 84000
             st.session_state["banki_dij_ft"] = 0
+            st.session_state["foto_uploader_key"] += 1
             st.rerun()
 
     tab_xls, tab_foto = st.tabs(["📁 Külföldi XLS / XLSX egyesítés", "📸 Számlafotó / Jegyzet beolvasása (AI)"])
@@ -370,102 +471,41 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                 st.rerun()
 
     with tab_foto:
+        st.info("💡 **Tipp több képhez mobilon:** A galériában tartsd hosszan nyomva az első képet, majd pipáld ki az összes többit egyszerre! Ha később még hozzáadnál képeket, csak töltsd fel az újabbakat.")
         kepek = st.file_uploader(
-            "Készíts fotót vagy válassz ki számlaképeket:",
-            type=["jpg", "jpeg", "png", "webp"],
+            "Válassz ki 1 vagy több számlaképet egyszerre:",
+            type=["jpg", "jpeg", "png", "webp", "heic", "heif"],
             accept_multiple_files=True,
-            key="foto_uploader"
+            key=f"foto_uploader_{st.session_state['foto_uploader_key']}"
         )
         if kepek:
-            if not api_key:
-                st.warning("⚠️ A fotók beolvasásához add meg a Google Gemini API kulcsodat a bal oldali ⚙️ Beállítások menüben!")
-            else:
-                if st.button("🔍 Új számlafotók kiolvasása", type="primary"):
-                    uj_kep_volt = False
-                    for kep in kepek:
-                        kep_id = f"img_{kep.name}_{kep.size}"
-                        if kep_id in st.session_state["feldolgozott_fajlok"]:
-                            continue
-                        with st.spinner(f"Beolvasás folyamatban: {kep.name}..."):
+            uj_kepek = [k for k in kepek if f"img_{k.name}_{k.size}" not in st.session_state["feldolgozott_fajlok"]]
+            if uj_kepek:
+                st.success(f"📸 **{len(uj_kepek)} db új számlafotó** készen áll a beolvasásra!")
+                if not api_key:
+                    st.warning("⚠️ A fotók beolvasásához add meg a Google Gemini API kulcsodat a bal oldali ⚙️ Beállítások menüben!")
+                else:
+                    if st.button(f"🔍 Összes ({len(uj_kepek)} db) új fotó beolvasása most", type="primary", use_container_width=True):
+                        with st.spinner(f"{len(uj_kepek)} db kép feldolgozása egyszerre..."):
                             try:
-                                img = Image.open(kep)
-                                if img.mode in ("RGBA", "P"):
-                                    img = img.convert("RGB")
-                                img.thumbnail((1600, 1600))
-                                buf = io.BytesIO()
-                                img.save(buf, format="JPEG", quality=85)
-                                img_bytes = buf.getvalue()
+                                img_bytes_lista = []
+                                for kep in uj_kepek:
+                                    img = Image.open(kep)
+                                    img = ImageOps.exif_transpose(img)
+                                    if img.mode != "RGB":
+                                        img = img.convert("RGB")
+                                    img.thumbnail((1400, 1400))
+                                    buf = io.BytesIO()
+                                    img.save(buf, format="JPEG", quality=82)
+                                    img_bytes_lista.append(buf.getvalue())
 
-                                prompt = """
-                                Elemezd ezt a virág/növény számlát vagy kézzel írott jegyzetet!
-                                Nyerd ki belőle az összes növény- vagy terméktételt.
-                                Ha a számlán százalékos kedvezmény van feltüntetve (pl. 15% kedvezmény vagy /1,1), már a kedvezménnyel csökkentett egységárat add meg!
-                                Ha a számla nettó árakat tartalmaz (pl. magyar ÁFÁ-s számla), az afa_szorzo legyen 1.27, ha már bruttó végár vagy kézzel írott lista, akkor 1.0.
-                                Válaszolj KIZÁRÓLAG egy érvényes JSON tömbbel (lista), ilyen mezőkkel minden tételhez:
-                                [
-                                  {
-                                    "termeknev": "Növény pontos neve",
-                                    "mennyiseg": 10,
-                                    "egysegar_ft": 1500.0,
-                                    "afa_szorzo": 1.27
-                                  }
-                                ]
-                                """
-                                valasz_szoveg = None
-                                utolso_hiba = None
-
-                                if HAS_GENAI:
-                                    client = genai.Client(api_key=api_key)
-                                    for modell in ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]:
-                                        try:
-                                            resp = client.models.generate_content(
-                                                model=modell,
-                                                contents=[
-                                                    types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
-                                                    prompt
-                                                ],
-                                                config=types.GenerateContentConfig(
-                                                    response_mime_type="application/json"
-                                                )
-                                            )
-                                            valasz_szoveg = resp.text
-                                            break
-                                        except Exception as me:
-                                            utolso_hiba = me
-                                            continue
-                                else:
-                                    import base64
-                                    b64_img = base64.b64encode(img_bytes).decode("utf-8")
-                                    for modell in ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]:
-                                        try:
-                                            api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent?key={api_key}"
-                                            payload = {
-                                                "contents": [{
-                                                    "parts": [
-                                                        {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}},
-                                                        {"text": prompt}
-                                                    ]
-                                                }],
-                                                "generationConfig": {"responseMimeType": "application/json"}
-                                            }
-                                            req = urllib.request.Request(
-                                                api_url,
-                                                data=json.dumps(payload).encode("utf-8"),
-                                                headers={"Content-Type": "application/json"}
-                                            )
-                                            with urllib.request.urlopen(req, timeout=30) as resp:
-                                                res_json = json.loads(resp.read().decode("utf-8"))
-                                                valasz_szoveg = res_json["candidates"][0]["content"]["parts"][0]["text"]
-                                                break
-                                        except Exception as me:
-                                            utolso_hiba = me
-                                            continue
-
-                                if not valasz_szoveg:
-                                    raise RuntimeError(f"Nem sikerült elérni az AI modellt: {utolso_hiba}")
-
+                                valasz_szoveg = ai_szamla_beolvasas(img_bytes_lista, api_key)
                                 tiszta_json = re.sub(r"^```json\s*|\s*```$", "", valasz_szoveg.strip())
                                 adatok = json.loads(tiszta_json, strict=False)
+
+                                if isinstance(adatok, dict):
+                                    adatok = [adatok]
+
                                 for t in adatok:
                                     nev = str(t.get("termeknev", "Ismeretlen")).strip()
                                     db = int(round(szamra_konvertal(t.get("mennyiseg", 1))))
@@ -489,12 +529,17 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
                                         "Haszon szorzó": 1.30,
                                         "Fix eladási ár": 0
                                     })
-                                st.session_state["feldolgozott_fajlok"].add(kep_id)
-                                uj_kep_volt = True
+
+                                for kep in uj_kepek:
+                                    st.session_state["feldolgozott_fajlok"].add(f"img_{kep.name}_{kep.size}")
+                                
+                                # Feltöltő nullázása, hogy utána bármikor újabb adag képet is hozzáadhass!
+                                st.session_state["foto_uploader_key"] += 1
+                                st.rerun()
                             except Exception as e:
-                                st.error(f"Hiba a(z) {kep.name} kép feldolgozásakor: {e}")
-                    if uj_kep_volt:
-                        st.rerun()
+                                st.error(f"Hiba a fotók feldolgozásakor: {e}")
+            else:
+                st.info("✅ Ezek a képek már be vannak olvasva. Újabb képek hozzáadásához válassz ki más fotókat!")
 
     # === 2. LÉPÉS: KÖLTSÉGEK MEGADÁSA ===
     if st.session_state["tetelek"]:
@@ -750,7 +795,7 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
 
 
 # ==============================================================================
-# 2. FÜL: KÉSZLET & ELADÁS ÖSSZEVETÉS (MEMÓRIAMEGŐRZŐS)
+# 2. FÜL: KÉSZLET & ELADÁS ÖSSZEVETÉS
 # ==============================================================================
 elif aktiv_ful == "📊 Készlet & Eladás Összevetés":
     st.subheader("📊 Havi Készlet & Számlázz.hu Eladások Összevetése")
@@ -922,7 +967,7 @@ elif aktiv_ful == "📊 Készlet & Eladás Összevetés":
 
 
 # ==============================================================================
-# 3. FÜL: BEJÖVŐ SZÁMLA ELLENŐRZŐ (MEMÓRIAMEGŐRZŐS)
+# 3. FÜL: BEJÖVŐ SZÁMLA ELLENŐRZŐ
 # ==============================================================================
 elif aktiv_ful == "🧾 Bejövő Számla Ellenőrző":
     st.subheader("🧾 Számlázz.hu Bejövő Számlák Ellenőrzője & Havi Mérleg")
