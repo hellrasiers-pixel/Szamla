@@ -101,7 +101,11 @@ def leker_cib_arfolyamok():
             with urllib.request.urlopen(req, timeout=5) as resp:
                 xml_data = resp.read()
             root_xml = ET.fromstring(xml_data)
-            eladasi = [float(e.text.strip().replace(",", ".")) for e in root_xml.iter() if ("sell" in e.tag.lower() or "elad" in e.tag.lower()) and e.text]
+            eladasi = [
+                float(e.text.strip().replace(",", "."))
+                for e in root_xml.iter()
+                if ("sell" in e.tag.lower() or "elad" in e.tag.lower()) and e.text
+            ]
             if eladasi:
                 eredmeny[tipus] = eladasi[-1]
         except Exception:
@@ -134,6 +138,18 @@ with st.sidebar:
     if arfolyamok["CASH"]:
         st.caption(f"Valuta eladási: {arfolyamok['CASH']} Ft")
     eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(alap_fx), step=0.5)
+
+    st.divider()
+    st.subheader("🇷🇴 RON (LEI) Árfolyam")
+    ron_arfolyam = st.number_input(
+        "1 RON (LEI) hány Ft? (HUF/RON):",
+        min_value=10.0,
+        max_value=200.0,
+        value=76.0,
+        step=0.5,
+        key="ron_arfolyam_input"
+    )
+
     szotar_oldalsav_ui()
 
 st.title("🌿 Virág Rendelés & Készlet App")
