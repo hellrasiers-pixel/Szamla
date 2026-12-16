@@ -9,6 +9,13 @@ from PIL import Image, ImageOps
 from kalk_ai import ai_szamla_beolvasas
 from kalk_excel import general_kalkulacio_excel
 from kalk_viber import megjelenit_viber_blokk
+def tisztit_termeknev(nev):
+    if not nev:
+        return ""
+    s = str(nev).strip()
+    # Eltávolítja a 06,02 / 06.02 / 0602 / 0603... vámtarifaszámokat
+    s = re.sub(r"\b06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*\b[\s\-:/]*", "", s)
+    return " ".join(s.split()).strip(" -:/")
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal):
     col_head1, col_head2 = st.columns([3, 1])
