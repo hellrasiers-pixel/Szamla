@@ -7,17 +7,37 @@ def megjelenit_viber_blokk(szerkesztett_df):
     st.divider()
     st.subheader("📲 Viber Árlista Küldése a Csoportba")
 
+    nyelv = st.radio(
+        "Üzenet nyelve / Message language:",
+        ["🇭🇺 Magyar", "🇬🇧 English"],
+        horizontal=True,
+        key="viber_nyelv"
+    )
+    angol_e = (nyelv == "🇬🇧 English")
+
     vc1, vc2 = st.columns(2)
     with vc1:
-        mutat_db = st.checkbox("Darabszámok (készlet) megjelenítése", value=True)
+        mutat_db = st.checkbox(
+            "Darabszámok (készlet) megjelenítése" if not angol_e else "Show stock quantities (pcs)",
+            value=True
+        )
     with vc2:
-        nyitasi_uzenet_kell = st.checkbox("Nyitási üzenet hozzáadása (+2,5 óra)", value=False)
+        nyitasi_uzenet_kell = st.checkbox(
+            "Nyitási üzenet hozzáadása (+2,5 óra)" if not angol_e else "Add opening hours message (+2.5 hrs)",
+            value=False
+        )
 
     nyitasi_szoveg = ""
     if nyitasi_uzenet_kell:
+        ido = kerekitett_nyitasi_ido()
+        alap_nyitas = (
+            f"🕒 Hi everyone! Today we are open from {ido}!"
+            if angol_e else
+            f"🕒 Sziasztok! Ma {ido}-tól leszünk nyitva!"
+        )
         nyitasi_szoveg = st.text_input(
-            "Nyitási üzenet szövege:",
-            value=f"🕒 Sziasztok! Ma {kerekitett_nyitasi_ido()}-tól leszünk nyitva!"
+            "Nyitási üzenet szövege:" if not angol_e else "Opening message text:",
+            value=alap_nyitas
         )
 
     nbsp = "\u00A0"
@@ -26,14 +46,22 @@ def megjelenit_viber_blokk(szerkesztett_df):
         sorok.extend([nyitasi_szoveg.strip(), ""])
 
     datum_szep = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d.")
-    sorok.extend([f"🌸 *Aktuális kínálatunk ({datum_szep}):*", ""])
+    fejlec = (
+        f"🌸 *Our current selection ({datum_szep}):*"
+        if angol_e else
+        f"🌸 *Aktuális kínálatunk ({datum_szep}):*"
+    )
+    sorok.extend([fejlec, ""])
+
+    db_egyseg = "pcs" if angol_e else "db"
+    ar_egyseg = "HUF/pc" if angol_e else "Ft/db"
 
     for _, row in szerkesztett_df.iterrows():
         nev = str(row["Terméknév"]).strip()
         db = int(row["Összes db"])
         ar_str = f"{int(row['Eladási ár (Ft)']):,}".replace(",", nbsp)
-        sorok.append(f"🌿 *{nev}* ({db}{nbsp}db)" if mutat_db else f"🌿 *{nev}*")
-        sorok.extend([f"   🏷️ *{ar_str}{nbsp}Ft/db*", ""])
+        sorok.append(f"🌿 *{nev}* ({db}{nbsp}{db_egyseg})" if mutat_db else f"🌿 *{nev}*")
+        sorok.extend([f"   🏷️ *{ar_str}{nbsp}{ar_egyseg}*", ""])
 
     viber_szoveg = "\n".join(sorok).strip()
     with st.expander("✏️ Árlista szövegének módosítása küldés előtt"):
