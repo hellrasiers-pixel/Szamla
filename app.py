@@ -392,7 +392,7 @@ if aktiv_ful == "📦 Napi Kalkuláció & Viber":
             uj_beolvasva = False
             for f in xls_fajlok:
                 fajl_id = f"xls_{f.name}_{f.size}"
-                                if fajl_id in st.session_state["feldolgozott_fajlok"]:
+                if fajl_id in st.session_state["feldolgozott_fajlok"]:
                     continue
                 try:
                     xl_check = pd.ExcelFile(f)
