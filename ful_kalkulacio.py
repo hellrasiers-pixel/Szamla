@@ -13,7 +13,7 @@ def tisztit_termeknev(nev):
     if not nev:
         return ""
     s = str(nev).strip()
-    s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/]*", "", s)
+    s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
     return " ".join(s.split()).strip(" -:/;")
 
 
