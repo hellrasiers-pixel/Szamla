@@ -239,4 +239,5 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
 
         megjelenit_viber_blokk(szerkesztett_df)
     else:
-        st.info("👆 Tölts fel egy külföldi vagy korábban mentett XLS/XLSX fájlt, vagy fotózz be egy számlát a kezdéshez!")
+        st.info("👆 Tölts fel egy külföldi Excel számlát, egy korábban kiszámolt Excel fájlt (virag_kalkulacio_...xlsx) a Viber árlista újraküldéséhez, vagy fotózz be egy számlát a kezdéshez!")
+
