@@ -171,37 +171,7 @@ with st.sidebar:
         st.caption(f"Vállalati deviza eladási: {arfolyamok['COMMERCIAL']} Ft")
     if arfolyamok["CASH"]:
         st.caption(f"Valuta eladási: {arfolyamok['CASH']} Ft")
-    if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
-        leker_cib_arfolyamok.clear()
-        st.session_state.pop("ron_arfolyam_input", None)
-        st.rerun()
-
-    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(alap_fx), step=0.01)
-
-    alap_ron = float(arfolyamok["RON"]) if arfolyamok.get("RON") else 76.0
-    if "ron_arfolyam_input" not in st.session_state:
-        st.session_state["ron_arfolyam_input"] = alap_ron
-
-    ron_arfolyam = st.number_input(
-        "1 RON (LEI) hány Ft? (HUF/RON):",
-        min_value=10.0,
-        max_value=200.0,
-        step=0.01,
-        key="ron_arfolyam_input"
-    )
-
-
-    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(alap_fx), step=0.01)
     
-    alap_ron = arfolyamok["RON"] if arfolyamok.get("RON") else 76.0
-    ron_arfolyam = st.number_input(
-        "1 RON (LEI) hány Ft? (HUF/RON):",
-        min_value=10.0,
-        max_value=200.0,
-        value=float(alap_ron),
-        step=0.01,
-        key="ron_arfolyam_input"
-    )
 
     szotar_oldalsav_ui()
 
