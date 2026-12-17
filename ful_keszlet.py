@@ -7,9 +7,22 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from kategoria_seged import manualis_parosito_ui
 
+def torol_keszlet_besz():
+    st.session_state["keszlet_beszerzes_df"] = None
+    st.session_state["keszlet_besz_key"] = st.session_state.get("keszlet_besz_key", 0) + 1
+
+def torol_keszlet_elad():
+    st.session_state["keszlet_eladas_df"] = None
+    st.session_state["keszlet_elad_key"] = st.session_state.get("keszlet_elad_key", 0) + 1
+
 def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal, tabla_beolvasas_biztosan):
     st.subheader("📊 Havi Készlet & Számlázz.hu Eladások Összevetése")
     st.caption("A feltöltött fájlok megmaradnak a memóriában akkor is, ha átlépsz egy másik fülre!")
+
+    if "keszlet_besz_key" not in st.session_state:
+        st.session_state["keszlet_besz_key"] = 0
+    if "keszlet_elad_key" not in st.session_state:
+        st.session_state["keszlet_elad_key"] = 0
 
     col_b, col_e = st.columns(2)
 
@@ -19,7 +32,7 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
             "Töltsd fel a kalkulációból letöltött Excel(eke)t vagy a Számlázz.hu tételes bejövő exportot:",
             type=["xlsx", "xls", "csv"],
             accept_multiple_files=True,
-            key="keszlet_besz_up"
+            key=f"keszlet_besz_up_{st.session_state['keszlet_besz_key']}"
         )
         if besz_fajlok:
             besz_lista = []
@@ -64,16 +77,14 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
 
         if st.session_state["keszlet_beszerzes_df"] is not None:
             st.success(f"✅ Betöltve ({int(st.session_state['keszlet_beszerzes_df']['Beszerzett_db'].sum())} db beszerzett növény)")
-            if st.button("🗑️ Beszerzés törlése", key="del_besz"):
-                st.session_state["keszlet_beszerzes_df"] = None
-                st.rerun()
+            st.button("🗑️ Beszerzés törlése", key="del_besz", on_click=torol_keszlet_besz)
 
     with col_e:
         st.markdown("#### 2️⃣ Számlázz.hu Havi Eladási Export")
         elad_fajl = st.file_uploader(
             "Töltsd fel a Számlázz.hu tételes eladási CSV / Excel fájlt:",
             type=["csv", "xls", "xlsx"],
-            key="keszlet_elad_up"
+            key=f"keszlet_elad_up_{st.session_state['keszlet_elad_key']}"
         )
         if elad_fajl:
             try:
@@ -106,9 +117,7 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
 
         if st.session_state["keszlet_eladas_df"] is not None:
             st.success(f"✅ Betöltve ({int(st.session_state['keszlet_eladas_df']['Eladott_db'].sum())} db eladott növény)")
-            if st.button("🗑️ Eladás törlése", key="del_elad"):
-                st.session_state["keszlet_eladas_df"] = None
-                st.rerun()
+            st.button("🗑️ Eladás törlése", key="del_elad", on_click=torol_keszlet_elad)
 
     df_b = st.session_state["keszlet_beszerzes_df"]
     df_e = st.session_state["keszlet_eladas_df"]
