@@ -38,7 +38,7 @@ def github_szotar_betoltes():
     if not token or not repo:
         return dict()
     try:
-        url = f"https://github.com{repo}/contents/sajat_szotar.json"
+        url = "https://" + "https://github.com" + repo + "/contents/sajat_szotar.json"
         req = urllib.request.Request(url, headers={
             "Authorization": f"token {token}",
             "Accept": "application/vnd.github.v3+json",
@@ -57,7 +57,7 @@ def github_szotar_mentes(szotar_dict):
     token, repo = github_adatok()
     if not token or not repo:
         return False
-    url = f"https://github.com{repo}/contents/sajat_szotar.json"
+    url = "https://" + "https://github.com" + repo + "/contents/sajat_szotar.json"
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
