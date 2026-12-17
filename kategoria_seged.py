@@ -28,7 +28,7 @@ def github_szotar_betoltes():
     token, repo = github_adatok()
     if not token or not repo:
         return {}
-         url = "".join(["https://", "api", ".", "github", ".", "com", "/repos/", repo, "/contents/sajat_szotar.json"])
+    url = "".join(["https://", "api", ".", "github", ".", "com", "/repos/", repo, "/contents/sajat_szotar.json"])
     req = lib.request.Request(, headers={
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
