@@ -162,16 +162,22 @@ with st.sidebar:
     st.divider()
     arfolyamok = leker_cib_arfolyamok()
     alap_fx = arfolyamok["FX"] if arfolyamok["FX"] else 378.0
-    st.subheader("💶 EUR & 🇷🇴 RON Árfolyam")
-    if arfolyamok["FX"]:
-        st.success(f"Alkalmazott EUR eladási: **{arfolyamok['FX']} Ft**\n\n📡 Forrás: {arfolyamok['forras']}\n\n🕒 Frissítve: {arfolyamok['idopont']}")
-    else:
-        st.warning("⚠️ Élő árfolyam nem elérhető, tartalékérték aktív.")
-    if arfolyamok["COMMERCIAL"]:
-        st.caption(f"Vállalati deviza eladási: {arfolyamok['COMMERCIAL']} Ft")
-    if arfolyamok["CASH"]:
-        st.caption(f"Valuta eladási: {arfolyamok['CASH']} Ft")
-    
+        if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
+        leker_cib_arfolyamok.clear()
+        st.session_state.pop("ron_arfolyam_input", None)
+        st.session_state.pop("eur_arfolyam_input", None)
+        st.rerun()
+
+    biztos_eur = max(100.0, min(1000.0, float(alap_fx)))
+    if "eur_arfolyam_input" not in st.session_state:
+        st.session_state["eur_arfolyam_input"] = biztos_eur
+    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, step=0.01, key="eur_arfolyam_input")
+
+    alap_ron = float(arfolyamok["RON"]) if arfolyamok.get("RON") else 76.0
+    biztos_ron = max(10.0, min(200.0, alap_ron))
+    if "ron_arfolyam_input" not in st.session_state:
+        st.session_state["ron_arfolyam_input"] = biztos_ron
+    ron_arfolyam = st.number_input("1 RON (LEI) hány Ft? (HUF/RON):", min_value=10.0, max_value=200.0, step=0.01, key="ron_arfolyam_input")
 
     szotar_oldalsav_ui()
 
