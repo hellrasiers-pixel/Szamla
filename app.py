@@ -129,10 +129,12 @@ def leker_cib_arfolyamok():
                 ráták[elem.attrib["currency"]] = float(elem.attrib["rate"])
         if "HUF" in ráták:
             if not eredmeny["FX"]:
-                eredmeny["FX"] = round(ráták["HUF"] + 2.0, 2)
-                eredmeny["forras"] = "EKB közép + 2,0 Ft (CIB becsült)"
+                eredmeny["FX"] = round(ráták["HUF"] * 1.0245, 2)
+                eredmeny["forras"] = "EKB közép + 2,45% (CIB becsült)"
+
             if "RON" in ráták and ráták["RON"] > 0:
-                eredmeny["RON"] = round(ráták["HUF"] / ráták["RON"], 2)
+                eredmeny["RON"] = round((ráták["HUF"] / ráták["RON"]) * 0.9755, 2)
+
     except Exception:
         pass
 
