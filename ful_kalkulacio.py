@@ -21,14 +21,17 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
     c_h1, c_h2 = st.columns([3, 1])
     with c_h1:
         st.subheader("1️⃣ Számlák és fájlok betöltése")
-    with c_h2:
+        with c_h2:
         if st.button("🗑️ Új lista indítása", use_container_width=True):
             st.session_state["tetelek"] = []
             st.session_state["feldolgozott_fajlok"] = set()
             st.session_state["transport_eur_osszeg"] = 0.0
             st.session_state["szkt_ft"] = 84000
             st.session_state["banki_dij_ft"] = 0
-            st.session_state["foto_uploader_key"] += 1
+            st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
+            st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
+            for k in ["fo_eur_input", "szkt_ft_uj", "korabbi_kategoria_df"]:
+                st.session_state.pop(k, None)
             st.rerun()
 
     tab_xls, tab_foto = st.tabs(["📁 Excel beolvasás (Külföldi / Mentett)", "📸 Számlafotó / Jegyzet (AI)"])
