@@ -252,4 +252,4 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
     else:
         st.info(f"ℹ️ A(z) **{valasztott_honap}** hónaphoz még nincs mentett készletadat a felhőben. Tölts fel egy beszerzési vagy eladási fájlt a kezdéshez!")
 
-        )
+    
