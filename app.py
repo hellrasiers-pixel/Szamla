@@ -139,13 +139,18 @@ with st.sidebar:
     st.divider()
     arfolyamok = leker_cib_arfolyamok()
     alap_fx = arfolyamok["FX"] if arfolyamok["FX"] else 378.0
-    st.subheader("💶 EUR Árfolyam (CIB)")
+        st.subheader("💶 EUR Árfolyam (CIB)")
     if arfolyamok["FX"]:
-        st.success(f"Lakossági deviza eladási (FX): **{arfolyamok['FX']} Ft**")
+        st.success(f"Lakossági deviza eladási (FX): **{arfolyamok['FX']} Ft**\n\n🕒 Lekérdezve: {arfolyamok['idopont']}")
+    else:
+        st.warning(f"⚠️ CIB nem elérhető ({arfolyamok.get('hiba') or 'üres válasz'})")
     if arfolyamok["COMMERCIAL"]:
         st.caption(f"Vállalati deviza eladási: {arfolyamok['COMMERCIAL']} Ft")
     if arfolyamok["CASH"]:
         st.caption(f"Valuta eladási: {arfolyamok['CASH']} Ft")
+    if st.button("🔄 CIB árfolyam frissítése", use_container_width=True):
+        leker_cib_arfolyamok.clear()
+        st.rerun()
     eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(alap_fx), step=0.5)
 
     st.divider()
