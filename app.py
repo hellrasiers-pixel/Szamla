@@ -139,7 +139,7 @@ with st.sidebar:
     st.divider()
     arfolyamok = leker_cib_arfolyamok()
     alap_fx = arfolyamok["FX"] if arfolyamok["FX"] else 378.0
-        st.subheader("💶 EUR Árfolyam (CIB)")
+    st.subheader("💶 EUR Árfolyam (CIB)")
     if arfolyamok["FX"]:
         st.success(f"Lakossági deviza eladási (FX): **{arfolyamok['FX']} Ft**\n\n🕒 Lekérdezve: {arfolyamok['idopont']}")
     else:
