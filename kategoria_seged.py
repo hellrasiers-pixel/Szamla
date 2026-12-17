@@ -33,13 +33,13 @@ def github_adatok():
             return token, repo
     return None, None
 
-def github_szotar_betoltes():
+def github_json_betoltes(fajlnev):
     token, repo = github_adatok()
     if not token or not repo:
-        return dict()
+        return dict(), None
     p = chr(47)
     host = "api" + "." + "github" + "." + "com"
-    url = f"https:{p}{p}{host}{p}repos{p}{repo}{p}contents{p}sajat_szotar.json"
+    url = f"https:{p}{p}{host}{p}repos{p}{repo}{p}contents{p}{fajlnev}"
     try:
         req = urllib.request.Request(url, headers={
             "Authorization": f"token {token}",
@@ -48,27 +48,28 @@ def github_szotar_betoltes():
         })
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-            st.session_state["github_szotar_sha"] = data.get("sha")
+            sha = data.get("sha")
             tartalom = base64.b64decode(data["content"]).decode("utf-8")
             betoltott = json.loads(tartalom)
-            return betoltott if isinstance(betoltott, dict) else dict()
+            return (betoltott if isinstance(betoltott, dict) else dict()), sha
     except Exception:
-        return dict()
+        return dict(), None
 
-def github_szotar_mentes(szotar_dict):
+def github_json_mentes(fajlnev, adat_dict, uzenet="Adatok mentese"):
     token, repo = github_adatok()
     if not token or not repo:
         return False
     p = chr(47)
     host = "api" + "." + "github" + "." + "com"
-    url = f"https:{p}{p}{host}{p}repos{p}{repo}{p}contents{p}sajat_szotar.json"
+    url = f"https:{p}{p}{host}{p}repos{p}{repo}{p}contents{p}{fajlnev}"
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
         "Content-Type": "application/json",
         "User-Agent": "StreamlitApp"
     }
-    sha = st.session_state.get("github_szotar_sha")
+    sha_kulcs = f"gh_sha_{fajlnev}"
+    sha = st.session_state.get(sha_kulcs)
     if not sha:
         try:
             req_get = urllib.request.Request(url, headers=headers)
@@ -77,9 +78,9 @@ def github_szotar_mentes(szotar_dict):
         except Exception:
             sha = None
 
-    uj_tartalom = json.dumps(szotar_dict, ensure_ascii=False, indent=2).encode("utf-8")
+    uj_tartalom = json.dumps(adat_dict, ensure_ascii=False, indent=2).encode("utf-8")
     payload = {
-        "message": "Sajat kategoria szotar automatikus frissitese",
+        "message": uzenet,
         "content": base64.b64encode(uj_tartalom).decode("utf-8")
     }
     if sha:
@@ -89,11 +90,20 @@ def github_szotar_mentes(szotar_dict):
         req_put = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="PUT")
         with urllib.request.urlopen(req_put, timeout=10) as resp:
             res = json.loads(resp.read().decode("utf-8"))
-            st.session_state["github_szotar_sha"] = res.get("content", {}).get("sha")
+            st.session_state[sha_kulcs] = res.get("content", {}).get("sha")
         return True
     except Exception as e:
-        st.toast(f"⚠️ GitHub szótár mentési hiba: {e}")
+        st.toast(f"⚠️ GitHub mentési hiba ({fajlnev}): {e}")
         return False
+
+def github_szotar_betoltes():
+    adat, sha = github_json_betoltes("sajat_szotar.json")
+    if sha:
+        st.session_state["gh_sha_sajat_szotar.json"] = sha
+    return adat
+
+def github_szotar_mentes(szotar_dict):
+    return github_json_mentes("sajat_szotar.json", szotar_dict, "Sajat kategoria szotar frissitese")
 
 def biztosit_szotar_betoltve():
     if "egyeni_szotar" not in st.session_state:
@@ -120,7 +130,6 @@ def okos_kategoria_felismeres(nev, alap_szotar):
     norm_szotar = elokeszit_alap_szotar(alap_szotar)
     egyeni_szotar = st.session_state.get("egyeni_szotar", dict())
 
-    # 1. Saját szabályok ellenőrzése (teljes szó vagy kifejezés egyezés előnyben)
     for kulcs, kat in egyeni_szotar.items():
         norm_k = szoveg_normalizalas(kulcs)
         if not norm_k:
@@ -128,17 +137,14 @@ def okos_kategoria_felismeres(nev, alap_szotar):
         if norm_k in szavak_halmaz or (len(norm_k) >= 4 and norm_k in tiszta_nev):
             return kat
 
-    # 2. Alapszótár: pontos szóegyezés keresése
     for szo in szavak:
         if szo in norm_szotar:
             return norm_szotar[szo]
 
-    # 3. Alapszótár: részszó-egyezés (csak legalább 4 karakteres kulcsszavakra, a téves találatok ellen)
     for kulcsszo, kategoria in norm_szotar.items():
         if len(kulcsszo) >= 4 and kulcsszo in tiszta_nev:
             return kategoria
 
-    # 4. Hasonlóság-alapú keresés (elgépelések javítása)
     szotar_kulcsok = list(norm_szotar.keys())
     for szo in szavak:
         if len(szo) >= 4:
@@ -210,7 +216,7 @@ def szotar_oldalsav_ui():
                 use_container_width=True
             )
 
-def manualis_parosito_ui(alap_szotar, df_b, df_e):
+def manualis_parosito_ui(alap_szotar, df_b, df_e, mentes_callback=None):
     biztosit_szotar_betoltve()
     ismert_kats = sorted(list(set(alap_szotar.values())))
     ossz_kat = set(list(df_b["Kategória"] if df_b is not None else list()) + list(df_e["Kategória"] if df_e is not None else list()))
@@ -243,8 +249,3 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e):
                     github_szotar_mentes(st.session_state["egyeni_szotar"])
                     if df_b is not None:
                         df_b["Kategória"] = df_b["Kategória"].replace(valasztott_tetel, cel_kategoria)
-                        st.session_state["keszlet_beszerzes_df"] = df_b.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
-                    if df_e is not None:
-                        df_e["Kategória"] = df_e["Kategória"].replace(valasztott_tetel, cel_kategoria)
-                        st.session_state["keszlet_eladas_df"] = df_e.groupby("Kategória", as_index=False)["Eladott_db"].sum()
-                    st.rerun()
