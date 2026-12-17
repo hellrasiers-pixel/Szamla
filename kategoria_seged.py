@@ -61,6 +61,17 @@ def szotar_oldalsav_ui():
 
     if st.session_state["egyeni_szotar"]:
         st.caption(f"Aktív saját szabályok: **{len(st.session_state['egyeni_szotar'])} db**")
+        with st.expander("✏️ Saját szabályok szerkesztése / törlése"):
+            torlendo = st.selectbox(
+                "Válassz szabályt a törléshez:",
+                list(st.session_state["egyeni_szotar"].keys()),
+                format_func=lambda k: f"{k} ➔ {st.session_state['egyeni_szotar'][k]}",
+                key="szotar_torol_sel"
+            )
+            if st.button("🗑️ Kiválasztott szabály törlése", use_container_width=True):
+                st.session_state["egyeni_szotar"].pop(torlendo, None)
+                st.rerun()
+
         st.download_button(
             "💾 Saját szótár mentése (.json)",
             data=json.dumps(st.session_state["egyeni_szotar"], ensure_ascii=False, indent=2).encode("utf-8"),
