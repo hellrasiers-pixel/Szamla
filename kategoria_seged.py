@@ -53,8 +53,9 @@ def github_szotar_mentes(szotar_dict):
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
         "Content-Type": "application/json",
-        "User-Agent": "StreamlitApp"
+        "User-Agent": "StreamlitApp"        
     }
+    sha = st.session_state.get("github_szotar_sha")
     if not sha:
         try:
             req_get = urllib.request.Request(url, headers=headers)
