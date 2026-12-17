@@ -2,7 +2,7 @@ import streamlit as st
 import pandas as pd
 
 NEM_NOVENY_BESZALLITOK = [
-    "magyar közút", "útdíj", "telekom", "shell", "mol ", "omv",
+    "magyar közút", "útdíj", "telekom", "shell", "mol ", "omv ",
     "mega-truck", "nav ", "könyvel", "bank", "biztosít", "posta"
 ]
 
