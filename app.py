@@ -171,7 +171,7 @@ with st.sidebar:
         st.caption(f"Vállalati deviza eladási: {arfolyamok['COMMERCIAL']} Ft")
     if arfolyamok["CASH"]:
         st.caption(f"Valuta eladási: {arfolyamok['CASH']} Ft")
-        if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
+    if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
         leker_cib_arfolyamok.clear()
         st.session_state.pop("ron_arfolyam_input", None)
         st.rerun()
