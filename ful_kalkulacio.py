@@ -66,7 +66,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             alap = szamra_konvertal(row.get("Alapár", 0))
                             kat = str(row.get("Kategória", "")).strip() if pd.notna(row.get("Kategória")) and str(row.get("Kategória")).strip() else kategoria_felismeres(nev)
 
-                            # Ha az Excel tartalmazza a mentett szorzókat, azokat használjuk, különben becslünk
                             if van_mentett_eur and pd.notna(row.get("EUR szorzó")):
                                 mentett_eur = szamra_konvertal(row.get("EUR szorzó"))
                                 alk_eur = eur_arfolyam if mentett_eur > 1.0 else 1.0
@@ -171,3 +170,4 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
                                 st.session_state["tetelek"].append({
                                     "Terméknév": nev, "Kategória": kategoria_felismeres(nev),
+                                    "Egység (Box)": db, "Db / Egység": 1, "Összes db": db, "Cserép": "", "Hossz": 0,
