@@ -37,11 +37,10 @@ def github_szotar_betoltes():
     token, repo = github_adatok()
     if not token or not repo:
         return dict()
-    try:
-            p = chr(47)
+    p = chr(47)
     host = "api" + "." + "github" + "." + "com"
     url = f"https:{p}{p}{host}{p}repos{p}{repo}{p}contents{p}sajat_szotar.json"
-
+    try:
         req = urllib.request.Request(url, headers={
             "Authorization": f"token {token}",
             "Accept": "application/vnd.github.v3+json",
@@ -60,10 +59,9 @@ def github_szotar_mentes(szotar_dict):
     token, repo = github_adatok()
     if not token or not repo:
         return False
-        p = chr(47)
+    p = chr(47)
     host = "api" + "." + "github" + "." + "com"
     url = f"https:{p}{p}{host}{p}repos{p}{repo}{p}contents{p}sajat_szotar.json"
-
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
