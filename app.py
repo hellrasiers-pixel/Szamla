@@ -88,18 +88,22 @@ def tabla_beolvasas_biztosan(uploaded_file):
     raise ValueError("Nem sikerült értelmezni a fájl formátumát vagy karakterkódolását.")
 
 @st.cache_data(ttl=1800)
+@st.cache_data(ttl=1800)
 def leker_cib_arfolyamok():
-    eredmeny = {"FX": None, "COMMERCIAL": None, "CASH": None}
+    eredmeny = {"FX": None, "COMMERCIAL": None, "CASH": None, "idopont": None, "hiba": None}
     ma = datetime.now()
-    kezdet = (ma - timedelta(days=7)).strftime("%Y%m%d")
+    kezdet = (ma - timedelta(days=14)).strftime("%Y%m%d")
     veg = ma.strftime("%Y%m%d")
     alap_url = "".join(["https://", "www", ".", "cib", ".", "hu", "/exportExchangeRatesArchive/"])
-
+    fejlecek = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "application/xml,text/xml,*/*;q=0.8"
+    }
     for tipus in ["FX", "COMMERCIAL", "CASH"]:
         try:
             url = f"{alap_url}CIB-HUF-EUR-{kezdet}-{veg}-{tipus}.xml"
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            req = urllib.request.Request(url, headers=fejlecek)
+            with urllib.request.urlopen(req, timeout=8) as resp:
                 xml_data = resp.read()
             root_xml = ET.fromstring(xml_data)
             eladasi = [
@@ -109,9 +113,13 @@ def leker_cib_arfolyamok():
             ]
             if eladasi:
                 eredmeny[tipus] = eladasi[-1]
-        except Exception:
-            pass
+        except Exception as e:
+            if tipus == "FX":
+                eredmeny["hiba"] = str(e)
+    if eredmeny["FX"]:
+        eredmeny["idopont"] = datetime.now().strftime("%Y.%m.%d. %H:%M")
     return eredmeny
+
 
 # === SESSION STATE INICIALIZÁLÁS ===
 defaults = {
