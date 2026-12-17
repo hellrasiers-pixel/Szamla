@@ -10,7 +10,8 @@ def general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt):
         "Box", "Db/Box", "Terméknév", "Összes db", "Cserép", "Súlyozás",
         "Hossz", "Alapár", "Bruttó ár (Ft)", "Össz. bruttó (Ft)",
         "Szállítás/db", "Bekerülési ár", "Eladási ár (+30%)",
-        "Kategória", "Egyedi szállítás", "Össz. szállítás", "Haszon (Ft)"
+        "Kategória", "Egyedi szállítás", "Össz. szállítás", "Haszon (Ft)",
+        "EUR szorzó", "ÁFA szorzó"
     ]
     ws.append(headers)
     for col_idx in range(1, len(headers) + 1):
@@ -48,6 +49,8 @@ def general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt):
         ws[f"N{r}"] = str(row["Kategória"])
         ws[f"P{r}"] = f"=ROUND(K{r}*D{r}, 0)"
         ws[f"Q{r}"] = f"=ROUND((M{r}-L{r})*D{r}, 0)"
+        ws[f"R{r}"] = eur_sz
+        ws[f"S{r}"] = afa_sz
 
         ws[f"I{r}"].fill = sarga
         ws[f"L{r}"].fill = zold
