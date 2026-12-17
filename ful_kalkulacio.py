@@ -21,7 +21,7 @@ def uj_lista_inditasa():
     st.session_state["tetelek"] = list()
     st.session_state["feldolgozott_fajlok"] = set()
     st.session_state["transport_eur_osszeg"] = 0.0
-    st.session_state["szkt_ft"] = 84000
+    st.session_state["szkt_ft"] = 0
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
     st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
