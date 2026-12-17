@@ -160,7 +160,7 @@ with st.sidebar:
     st.divider()
     arfolyamok = leker_cib_arfolyamok()
     alap_fx = arfolyamok["FX"] if arfolyamok["FX"] else 378.0
-        st.subheader("💶 EUR & 🇷🇴 RON Árfolyam")
+    st.subheader("💶 EUR & 🇷🇴 RON Árfolyam")
     if arfolyamok["FX"]:
         st.success(f"Alkalmazott EUR eladási: **{arfolyamok['FX']} Ft**\n\n📡 Forrás: {arfolyamok['forras']}\n\n🕒 Frissítve: {arfolyamok['idopont']}")
     else:
