@@ -16,7 +16,7 @@ def tisztit_termeknev(nev):
     s = str(nev).strip()
     s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
     return " ".join(s.split()).strip(" -:/;,")
-    
+
 def uj_lista_inditasa():
     st.session_state["tetelek"] = []
     st.session_state["feldolgozott_fajlok"] = set()
@@ -30,17 +30,16 @@ def uj_lista_inditasa():
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal):
     c_h1, c_h2 = st.columns([3, 1])
-        with c_h1:
+    with c_h1:
         st.subheader("1️⃣ Számlák és fájlok betöltése")
-        with c_h2:
+    with c_h2:
         st.button("🗑️ Új lista indítása", use_container_width=True, on_click=uj_lista_inditasa)
-
 
     tab_xls, tab_foto = st.tabs(["📁 Excel beolvasás (Külföldi / Mentett)", "📸 Számlafotó / Jegyzet (AI)"])
 
     with tab_xls:
-            xls_fajlok = st.file_uploader("Válassz ki 1 vagy több Excel fájlt:", type=["xls", "xlsx"], accept_multiple_files=True, key=f"xls_uploader_{st.session_state.get('xls_uploader_key', 0)}")
-            if xls_fajlok:
+        xls_fajlok = st.file_uploader("Válassz ki 1 vagy több Excel fájlt:", type=["xls", "xlsx"], accept_multiple_files=True, key=f"xls_uploader_{st.session_state.get('xls_uploader_key', 0)}")
+        if xls_fajlok:
             uj_beolvasva = False
             for f in xls_fajlok:
                 fajl_id = f"xls_{f.name}_{f.size}"
