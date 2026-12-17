@@ -1,5 +1,7 @@
 import re
 import json
+import base64
+import urllib.request
 import unicodedata
 from difflib import get_close_matches
 import pandas as pd
@@ -14,7 +16,84 @@ def szoveg_normalizalas(szoveg):
     s = re.sub(r"[^a-z\s]", " ", s)
     return " ".join(s.split())
 
+def github_adatok():
+    if hasattr(st, "secrets"):
+        token = st.secrets.get("GITHUB_TOKEN", "").strip()
+        repo = st.secrets.get("GITHUB_REPO", "").strip()
+        if token and repo:
+            return token, repo
+    return None, None
+
+def github_szotar_betoltes():
+    token, repo = github_adatok()
+    if not token or not repo:
+        return {}
+    url = f"https://github.com{repo}/contents/sajat_szotar.json"
+    req = urllib.request.Request(url, headers={
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github.v3+json",
+        "User-Agent": "StreamlitApp"
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            st.session_state["github_szotar_sha"] = data.get("sha")
+            tartalom = base64.b64decode(data["content"]).decode("utf-8")
+            betoltott = json.loads(tartalom)
+            return betoltott if isinstance(betoltott, dict) else {}
+    except Exception:
+        return {}
+
+def github_szotar_mentes(szotar_dict):
+    token, repo = github_adatok()
+    if not token or not repo:
+        return False
+    url = f"https://github.com{repo}/contents/sajat_szotar.json"
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github.v3+json",
+        "Content-Type": "application/json",
+        "User-Agent": "StreamlitApp"
+    }
+    sha = st.session_state.get("github_szotar_sha")
+    if not sha:
+        try:
+            req_get = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req_get, timeout=8) as resp:
+                sha = json.loads(resp.read().decode("utf-8")).get("sha")
+        except Exception:
+            sha = None
+
+    uj_tartalom = json.dumps(szotar_dict, ensure_ascii=False, indent=2).encode("utf-8")
+    payload = {
+        "message": "Sajat kategoria szotar automatikus frissitese",
+        "content": base64.b64encode(uj_tartalom).decode("utf-8")
+    }
+    if sha:
+        payload["sha"] = sha
+
+    try:
+        req_put = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="PUT")
+        with urllib.request.urlopen(req_put, timeout=10) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            st.session_state["github_szotar_sha"] = res.get("content", {}).get("sha")
+        return True
+    except Exception:
+        return False
+
+def biztosit_szotar_betoltve():
+    if "egyeni_szotar" not in st.session_state:
+        st.session_state["egyeni_szotar"] = {}
+    if not st.session_state.get("github_szotar_betoltve", False):
+        token, _ = github_adatok()
+        if token:
+            adat = github_szotar_betoltes()
+            if adat:
+                st.session_state["egyeni_szotar"].update(adat)
+        st.session_state["github_szotar_betoltve"] = True
+
 def okos_kategoria_felismeres(nev, alap_szotar):
+    biztosit_szotar_betoltve()
     if not nev or pd.isna(nev):
         return "Ismeretlen"
     eredeti = str(nev).strip()
@@ -48,30 +127,22 @@ def torol_egyeni_szabaly():
     kulcs = st.session_state.get("szotar_torol_sel")
     if kulcs and "egyeni_szotar" in st.session_state:
         st.session_state["egyeni_szotar"].pop(kulcs, None)
+        github_szotar_mentes(st.session_state["egyeni_szotar"])
     st.session_state["szotar_up_key"] = st.session_state.get("szotar_up_key", 0) + 1
 
 def szotar_oldalsav_ui():
-    if "egyeni_szotar" not in st.session_state:
-        st.session_state["egyeni_szotar"] = {}
+    biztosit_szotar_betoltve()
     if "szotar_up_key" not in st.session_state:
         st.session_state["szotar_up_key"] = 0
 
     st.divider()
     st.subheader("📚 Saját Kategória Szótár")
-    szotar_fajl = st.file_uploader(
-        "Mentett szótár visszatöltése (.json):",
-        type=["json"],
-        key=f"szotar_up_{st.session_state['szotar_up_key']}"
-    )
-    if szotar_fajl:
-        try:
-            betoltott = json.loads(szotar_fajl.getvalue().decode("utf-8"))
-            if isinstance(betoltott, dict):
-                st.session_state["egyeni_szotar"].update(betoltott)
-                st.session_state["szotar_up_key"] += 1
-                st.rerun()
-        except Exception as e:
-            st.error(f"Hibás szótárfájl: {e}")
+    token, _ = github_adatok()
+    if token:
+        st.success("☁️ Felhő szinkron aktív (GitHub)")
+        if st.button("🔄 Szótár frissítése felhőből", use_container_width=True):
+            st.session_state["github_szotar_betoltve"] = False
+            st.rerun()
 
     if st.session_state["egyeni_szotar"]:
         st.caption(f"Aktív saját szabályok: **{len(st.session_state['egyeni_szotar'])} db**")
@@ -88,17 +159,34 @@ def szotar_oldalsav_ui():
                 on_click=torol_egyeni_szabaly
             )
 
-        st.download_button(
-            "💾 Saját szótár mentése (.json)",
-            data=json.dumps(st.session_state["egyeni_szotar"], ensure_ascii=False, indent=2).encode("utf-8"),
-            file_name="sajat_kategoria_szotar.json",
-            mime="application/json",
-            use_container_width=True
+    with st.expander("💾 Kézi mentés / visszatöltés (.json)"):
+        szotar_fajl = st.file_uploader(
+            "Mentett szótár visszatöltése:",
+            type=["json"],
+            key=f"szotar_up_{st.session_state['szotar_up_key']}"
         )
+        if szotar_fajl:
+            try:
+                betoltott = json.loads(szotar_fajl.getvalue().decode("utf-8"))
+                if isinstance(betoltott, dict):
+                    st.session_state["egyeni_szotar"].update(betoltott)
+                    github_szotar_mentes(st.session_state["egyeni_szotar"])
+                    st.session_state["szotar_up_key"] += 1
+                    st.rerun()
+            except Exception as e:
+                st.error(f"Hibás szótárfájl: {e}")
+
+        if st.session_state["egyeni_szotar"]:
+            st.download_button(
+                "📥 Letöltés fájlként (.json)",
+                data=json.dumps(st.session_state["egyeni_szotar"], ensure_ascii=False, indent=2).encode("utf-8"),
+                file_name="sajat_kategoria_szotar.json",
+                mime="application/json",
+                use_container_width=True
+            )
 
 def manualis_parosito_ui(alap_szotar, df_b, df_e):
-    if "egyeni_szotar" not in st.session_state:
-        st.session_state["egyeni_szotar"] = {}
+    biztosit_szotar_betoltve()
     ismert_kats = sorted(list(set(alap_szotar.values())))
     ossz_kat = set(list(df_b["Kategória"] if df_b is not None else []) + list(df_e["Kategória"] if df_e is not None else []))
     ismeretlen_kats = sorted([
@@ -123,6 +211,7 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e):
                 if st.button("➕ Párosítás", use_container_width=True) and cel_kategoria:
                     kulcs = szoveg_normalizalas(valasztott_tetel) or valasztott_tetel.lower()
                     st.session_state["egyeni_szotar"][kulcs] = cel_kategoria
+                    github_szotar_mentes(st.session_state["egyeni_szotar"])
                     if df_b is not None:
                         df_b["Kategória"] = df_b["Kategória"].replace(valasztott_tetel, cel_kategoria)
                         st.session_state["keszlet_beszerzes_df"] = df_b.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
