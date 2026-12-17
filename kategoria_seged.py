@@ -29,7 +29,7 @@ def github_szotar_betoltes():
     if not token or not repo:
         return {}
     try:
-        url = "https://" + "api." + "https://github.com" + repo + "/contents/sajat_szotar.json"
+        url = f"https://github.com{repo}/contents/sajat_szotar.json"
         req = urllib.request.Request(url, headers={
             "Authorization": f"token {token}",
             "Accept": "application/vnd.github.v3+json",
@@ -44,17 +44,16 @@ def github_szotar_betoltes():
     except Exception:
         return {}
 
-
 def github_szotar_mentes(szotar_dict):
     token, repo = github_adatok()
     if not token or not repo:
         return False
-    url = "".join(["https://", "api", ".", "github", ".", "com", "/repos/", repo, "/contents/sajat_szotar.json"])
+    url = f"https://github.com{repo}/contents/sajat_szotar.json"
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
         "Content-Type": "application/json",
-        "User-Agent": "StreamlitApp"        
+        "User-Agent": "StreamlitApp"
     }
     sha = st.session_state.get("github_szotar_sha")
     if not sha:
@@ -79,7 +78,8 @@ def github_szotar_mentes(szotar_dict):
             res = json.loads(resp.read().decode("utf-8"))
             st.session_state["github_szotar_sha"] = res.get("content", {}).get("sha")
         return True
-    except Exception:
+    except Exception as e:
+        st.toast(f"⚠️ GitHub szótár mentési hiba: {e}")
         return False
 
 def biztosit_szotar_betoltve():
