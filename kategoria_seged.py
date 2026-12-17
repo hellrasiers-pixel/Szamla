@@ -227,7 +227,11 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e):
                 cel_opciok = ["➕ Új kategória létrehozása..."] + sorted(list(set(ismert_kats) | set(st.session_state["egyeni_szotar"].values())))
                 valasztott_kat = st.selectbox("Melyik kategóriába tartozik?", cel_opciok, key="par_kat")
                 if valasztott_kat == "➕ Új kategória létrehozása...":
-                    cel_kategoria = st.text_input("Új kategória neve:", value=valasztott_tetel, key="par_uj_kat").strip()
+                    cel_kategoria = st.text_input(
+                        "Új kategória neve:",
+                        value=valasztott_tetel,
+                        key=f"par_uj_kat_{valasztott_tetel}"
+                    ).strip()
                 else:
                     cel_kategoria = valasztott_kat
             with pc3:
@@ -242,3 +246,5 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e):
                         st.session_state["keszlet_beszerzes_df"] = df_b.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
                     if df_e is not None:
                         df_e["Kategória"] = df_e["Kategória"].replace(valasztott_tetel, cel_kategoria)
+                        st.session_state["keszlet_eladas_df"] = df_e.groupby("Kategória", as_index=False)["Eladott_db"].sum()
+                    st.rerun()
