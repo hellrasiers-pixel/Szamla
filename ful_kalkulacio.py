@@ -18,7 +18,7 @@ def tisztit_termeknev(nev):
     return " ".join(s.split()).strip(" -:/;,")
 
 def uj_lista_inditasa():
-    st.session_state["tetelek"] = []
+    st.session_state["tetelek"] = list()
     st.session_state["feldolgozott_fajlok"] = set()
     st.session_state["transport_eur_osszeg"] = 0.0
     st.session_state["szkt_ft"] = 84000
@@ -90,7 +90,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                         continue
 
                     df_raw = pd.read_excel(f, sheet_name=0, header=None)
-                    fejlec, fejlec_idx = [], 0
+                    fejlec = list()
+                    fejlec_idx = 0
                     for r_idx in range(min(5, len(df_raw))):
                         sor_sz = [str(c).strip() for c in df_raw.iloc[r_idx]]
                         if any(k in sor_sz for k in ["Product Name", "Price Value", "length"]):
@@ -155,7 +156,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 elif st.button(f"🔍 Összes ({len(uj_kepek)} db) új fotó beolvasása", type="primary", use_container_width=True):
                     with st.spinner("Feldolgozás..."):
                         try:
-                            img_bytes = []
+                            img_bytes = list()
                             for kep in uj_kepek:
                                 img = ImageOps.exif_transpose(Image.open(kep)).convert("RGB")
                                 img.thumbnail((1400, 1400))
@@ -170,4 +171,3 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
                                 st.session_state["tetelek"].append({
                                     "Terméknév": nev, "Kategória": kategoria_felismeres(nev),
-                                    "Egység (Box)": db, "Db / Egység": 1, "Összes db": db, "Cserép": "", "Hossz": 0,
