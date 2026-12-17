@@ -11,6 +11,11 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
     st.subheader("🧾 Számlázz.hu Bejövő Számlák Ellenőrzője & Havi Mérleg")
     st.caption("Szűri az útdíjat, telefont és üzemanyagot, és megjegyzi a pipáidat fülváltáskor is.")
 
+    if "ell_bej_key" not in st.session_state:
+        st.session_state["ell_bej_key"] = 0
+    if "ell_kim_key" not in st.session_state:
+        st.session_state["ell_kim_key"] = 0
+
     ec1, ec2 = st.columns(2)
 
     with ec1:
@@ -18,7 +23,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         bejovo_f = st.file_uploader(
             "Töltsd fel a Számlázz.hu Bejövő számlák exportját:",
             type=["csv", "xls", "xlsx"],
-            key="ell_bejovo_up"
+            key=f"ell_bejovo_up_{st.session_state['ell_bej_key']}"
         )
         if bejovo_f:
             try:
@@ -60,6 +65,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
             st.success("✅ Bejövő számlák betöltve!")
             if st.button("🗑️ Bejövő lista törlése", key="del_ell_bej"):
                 st.session_state["ellenorzo_bejovo_df"] = None
+                st.session_state["ell_bej_key"] += 1
                 st.rerun()
 
     with ec2:
@@ -67,7 +73,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         kimeno_f = st.file_uploader(
             "Töltsd fel a Számlázz.hu Kimenő számlák exportját:",
             type=["csv", "xls", "xlsx"],
-            key="ell_kimeno_up"
+            key=f"ell_kimeno_up_{st.session_state['ell_kim_key']}"
         )
         if kimeno_f:
             try:
@@ -92,6 +98,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
             st.success(f"✅ Kimenő forgalom betöltve: {st.session_state['ellenorzo_kimeno_df']:,} Ft".replace(",", " "))
             if st.button("🗑️ Kimenő törlése", key="del_ell_kim"):
                 st.session_state["ellenorzo_kimeno_df"] = None
+                st.session_state["ell_kim_key"] += 1
                 st.rerun()
 
     if st.session_state["ellenorzo_bejovo_df"] is not None:
