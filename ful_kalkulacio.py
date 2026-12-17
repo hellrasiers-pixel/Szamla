@@ -39,8 +39,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
     tab_xls, tab_foto = st.tabs(["📁 Excel beolvasás (Külföldi / Mentett)", "📸 Számlafotó / Jegyzet (AI)"])
 
     with tab_xls:
-        xls_fajlok = st.file_uploader("Válassz ki 1 vagy több Excel fájlt:", type=["xls", "xlsx"], accept_multiple_files=True, key="xls_uploader")
-        if xls_fajlok:
+            xls_fajlok = st.file_uploader("Válassz ki 1 vagy több Excel fájlt:", type=["xls", "xlsx"], accept_multiple_files=True, key=f"xls_uploader_{st.session_state.get('xls_uploader_key', 0)}")
+            if xls_fajlok:
             uj_beolvasva = False
             for f in xls_fajlok:
                 fajl_id = f"xls_{f.name}_{f.size}"
