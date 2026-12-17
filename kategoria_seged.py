@@ -48,7 +48,7 @@ def github_szotar_mentes(szotar_dict):
     token, repo = github_adatok()
     if not token or not repo:
         return False
-         url = "".join(["https://", "api", ".", "github", ".", "com", "/repos/", repo, "/contents/sajat_szotar.json"])
+        url = "".join(["https://", "api", ".", "github", ".", "com", "/repos/", repo, "/contents/sajat_szotar.json"])
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
