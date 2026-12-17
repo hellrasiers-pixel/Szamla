@@ -1,9 +1,10 @@
+import re
 import streamlit as st
 import pandas as pd
 
 NEM_NOVENY_BESZALLITOK = [
-    "magyar közút", "útdíj", "telekom", "shell", "mol ", "omv ",
-    "mega-truck", "nav ", "könyvel", "bank", "biztosít", "posta"
+    r"magyar közút", r"útdíj", r"telekom", r"\bshell\b", r"\bmol\b", r"\bomv\b",
+    r"mega-truck", r"\bnav\b", r"könyvel", r"bank", r"biztosít", r"posta"
 ]
 
 def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
@@ -41,7 +42,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                         netto = szamra_konvertal(r[netto_col]) if netto_col else 0.0
                         datum = str(r[kelt_col]).strip() if kelt_col and pd.notna(r[kelt_col]) else ""
 
-                        rezsi_e = any(k in kiall.lower() for k in NEM_NOVENY_BESZALLITOK)
+                        rezsi_e = any(re.search(k, kiall.lower()) for k in NEM_NOVENY_BESZALLITOK)
                         tisztitott_sorok.append({
                             "Feldolgozva": st.session_state["pipalt_szamlak"].get(szam, False),
                             "Dátum": datum,
