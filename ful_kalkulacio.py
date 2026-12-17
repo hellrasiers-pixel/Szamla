@@ -190,7 +190,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             st.rerun()
                         except Exception as e:
                             st.error(f"Hiba: {e}")
-
     if st.session_state["tetelek"]:
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
