@@ -244,13 +244,14 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             by="Terméknév", key=lambda x: x.str.lower()
         ).reset_index(drop=True)
 
+                editor_kulcs = f"tetelek_editor_{eur_arfolyam}"
         szerkesztett_df = st.data_editor(
             df_tetelek,
             use_container_width=True,
             num_rows="dynamic",
-            key="tetelek_editor",
-            on_change=szinkronizal_szerkeszteseket
+            key=editor_kulcs
         )
+
 
         szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"].fillna(1) * szerkesztett_df["Db / Egység"].fillna(1)
 
