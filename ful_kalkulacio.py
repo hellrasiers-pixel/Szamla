@@ -16,6 +16,17 @@ def tisztit_termeknev(nev):
     s = str(nev).strip()
     s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
     return " ".join(s.split()).strip(" -:/;,")
+    
+def uj_lista_inditasa():
+    st.session_state["tetelek"] = []
+    st.session_state["feldolgozott_fajlok"] = set()
+    st.session_state["transport_eur_osszeg"] = 0.0
+    st.session_state["szkt_ft"] = 84000
+    st.session_state["banki_dij_ft"] = 0
+    st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
+    st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
+    for k in ["fo_eur_input", "szkt_ft_uj", "korabbi_kategoria_df"]:
+        st.session_state.pop(k, None)
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal):
     c_h1, c_h2 = st.columns([3, 1])
