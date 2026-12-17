@@ -184,10 +184,9 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
             st.success(f"✅ Havi eladás: **{int(st.session_state['keszlet_eladas_df']['Eladott_db'].sum())} db**")
             st.button("🗑️ Havi eladás nullázása", key="del_elad", on_click=torol_keszlet_elad)
 
-    df_b = st.session_state["keszlet_beszerzes_df"]
-    df_e = st.session_state["keszlet_eladas_df"]
-
-
+        df_b = st.session_state["keszlet_beszerzes_df"]
+        df_e = st.session_state["keszlet_eladas_df"]
+        
         if df_b is not None or df_e is not None:
         st.divider()
         manualis_parosito_ui(KATEGORIA_SZOTAR, df_b, df_e, mentes_callback=lambda: keszlet_felho_mentes(valasztott_honap))
