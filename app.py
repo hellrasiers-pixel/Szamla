@@ -187,16 +187,15 @@ with st.sidebar:
         key="ron_arfolyam_input"
     )
 
-    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(alap_fx), step=0.5)
-
-    st.divider()
-    st.subheader("🇷🇴 RON (LEI) Árfolyam")
+    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(alap_fx), step=0.01)
+    
+    alap_ron = arfolyamok["RON"] if arfolyamok.get("RON") else 76.0
     ron_arfolyam = st.number_input(
         "1 RON (LEI) hány Ft? (HUF/RON):",
         min_value=10.0,
         max_value=200.0,
-        value=76.0,
-        step=0.5,
+        value=float(alap_ron),
+        step=0.01,
         key="ron_arfolyam_input"
     )
 
