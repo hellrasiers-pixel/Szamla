@@ -93,7 +93,7 @@ def leker_cib_arfolyamok():
     ma = datetime.now()
     kezdet = (ma - timedelta(days=14)).strftime("%Y%m%d")
     veg = ma.strftime("%Y%m%d")
-    alap_url = "".join(["https://", "www", ".", "cib", ".", "hu", "/exportExchangeRatesArchive/"])
+    alap_url = "https://cib.hu"
     fejlecek = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept": "application/xml,text/xml,*/*;q=0.8"
@@ -117,23 +117,23 @@ def leker_cib_arfolyamok():
         except Exception:
             pass
 
-    # Tartalék: EKB hivatalos napi árfolyam + 2 Ft CIB devizafelár (és RON árfolyam)
+    # Tartalék: EKB hivatalos napi árfolyam + 3,1% CIB devizafelár (és RON árfolyam)
     try:
-        ekb_url = "".join(["https://", "www", ".", "ecb", ".", "europa", ".", "eu", "/stats/eurofxref/eurofxref-daily.xml"])
+        ekb_url = "https://europa.eu"
         req_ekb = urllib.request.Request(ekb_url, headers=fejlecek)
         with urllib.request.urlopen(req_ekb, timeout=6) as resp:
             ekb_xml = ET.fromstring(resp.read())
-        ráták = {}
+        ratak = {}
         for elem in ekb_xml.iter():
             if elem.attrib.get("currency") and elem.attrib.get("rate"):
-                ráták[elem.attrib["currency"]] = float(elem.attrib["rate"])
-        if "HUF" in ráták:
+                ratak[elem.attrib["currency"]] = float(elem.attrib["rate"])
+        if "HUF" in ratak:
             if not eredmeny["FX"]:
-                eredmeny["FX"] = round(ráták["HUF"] * 1.031, 2)
-                eredmeny["forras"] = "EKB közép + 2,45% (CIB becsült)"
+                eredmeny["FX"] = round(ratak["HUF"] * 1.031, 2)
+                eredmeny["forras"] = "EKB közép + 3,1% (CIB becsült)"
 
-            if "RON" in ráták and ráták["RON"] > 0:
-                eredmeny["RON"] = round((ráták["HUF"] / ráták["RON"]) * 0.9755, 2)
+            if "RON" in ratak and ratak["RON"] > 0:
+                eredmeny["RON"] = round((ratak["HUF"] / ratak["RON"]) * 0.9755, 2)
 
     except Exception:
         pass
@@ -141,7 +141,6 @@ def leker_cib_arfolyamok():
     if eredmeny["FX"]:
         eredmeny["idopont"] = datetime.now().strftime("%Y.%m.%d. %H:%M")
     return eredmeny
-
 
 
 # === SESSION STATE INICIALIZÁLÁS ===
