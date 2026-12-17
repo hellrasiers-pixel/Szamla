@@ -28,20 +28,22 @@ def github_szotar_betoltes():
     token, repo = github_adatok()
     if not token or not repo:
         return {}
-        url = "".join(["https://", "api", ".", "github", ".", "com", "/repos/", repo, "/contents/sajat_szotar.json"])
-    req = urllib.request.Request(url, headers={
-        "Authorization": f"token {token}",
-        "Accept": "application/vnd.github.v3+json",
-        "User-Agent": "StreamlitApp"
-    })
     try:
+        url = "https://" + "api." + "https://github.com" + repo + "/contents/sajat_szotar.json"
+        req = urllib.request.Request(url, headers={
+            "Authorization": f"token {token}",
+            "Accept": "application/vnd.github.v3+json",
+            "User-Agent": "StreamlitApp"
+        })
         with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
             st.session_state["github_szotar_sha"] = data.get("sha")
             tartalom = base64.b64decode(data["content"]).decode("utf-8")
             betoltott = json.loads(tartalom)
             return betoltott if isinstance(betoltott, dict) else {}
     except Exception:
         return {}
+
 
 def github_szotar_mentes(szotar_dict):
     token, repo = github_adatok()
