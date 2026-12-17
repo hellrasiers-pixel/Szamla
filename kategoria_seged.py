@@ -84,12 +84,16 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e):
             with pc1:
                 valasztott_tetel = st.selectbox("Melyik tétel?", ismeretlen_kats, key="par_tetel")
             with pc2:
-                cel_opciok = ismert_kats + sorted(list(set(st.session_state["egyeni_szotar"].values())))
-                cel_kategoria = st.selectbox("Melyik kategóriába tartozik?", cel_opciok, key="par_kat")
+                cel_opciok = ["➕ Új kategória létrehozása..."] + sorted(list(set(ismert_kats) | set(st.session_state["egyeni_szotar"].values())))
+                valasztott_kat = st.selectbox("Melyik kategóriába tartozik?", cel_opciok, key="par_kat")
+                if valasztott_kat == "➕ Új kategória létrehozása...":
+                    cel_kategoria = st.text_input("Új kategória neve:", value=valasztott_tetel, key="par_uj_kat").strip()
+                else:
+                    cel_kategoria = valasztott_kat
             with pc3:
                 st.write("")
                 st.write("")
-                if st.button("➕ Párosítás", use_container_width=True):
+                if st.button("➕ Párosítás", use_container_width=True) and cel_kategoria:
                     kulcs = szoveg_normalizalas(valasztott_tetel) or valasztott_tetel.lower()
                     st.session_state["egyeni_szotar"][kulcs] = cel_kategoria
                     if df_b is not None:
