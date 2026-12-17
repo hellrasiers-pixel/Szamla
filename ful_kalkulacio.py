@@ -197,7 +197,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             aktiv_eur = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(eur_arfolyam), step=0.5, key="fo_eur_input")
             if st.session_state.get("transport_eur_osszeg", 0) > 0:
                 st.caption(f"Transport: **{st.session_state['transport_eur_osszeg']:.2f} EUR**")
-                with c2:
+        with c2:
             alap_szkt = int(round(st.session_state["transport_eur_osszeg"] * aktiv_eur)) if st.session_state.get("transport_eur_osszeg", 0) > 0 else st.session_state.get("szkt_ft", 0)
             szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=100, key="szkt_ft_uj")
 
