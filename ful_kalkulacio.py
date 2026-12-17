@@ -230,30 +230,47 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         st.session_state["utolso_eur_arfolyam"] = eur_arfolyam
 
         st.subheader("2️⃣ Szállítási költség és banki díj")
-        c1, c2 = st.columns(2)
+            if st.session_state["tetelek"]:
+        st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
+        c1, c2, c3 = st.columns(3)
         with c1:
-            if st.session_state["transport_eur_osszeg"] > 0:
-                st.info(f"Fájlból kiolvasott Transport: **{st.session_state['transport_eur_osszeg']:.2f} EUR**")
-            szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, step=1000, key="szkt_ft")
+            aktiv_eur = st.number_input(
+                "Alkalmazott EUR árfolyam (Ft):",
+                min_value=100.0,
+                max_value=1000.0,
+                value=float(eur_arfolyam),
+                step=0.5,
+                key="fo_eur_input"
+            )
+            if st.session_state.get("transport_eur_osszeg", 0) > 0:
+                st.caption(f"Fájlból kiolvasott Transport: **{st.session_state['transport_eur_osszeg']:.2f} EUR**")
         with c2:
+            alap_szkt = int(round(st.session_state["transport_eur_osszeg"] * aktiv_eur)) if st.session_state.get("transport_eur_osszeg", 0) > 0 else st.session_state.get("szkt_ft", 84000)
+            szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=1000, key="szkt_ft_uj")
+        with c3:
             banki_dij_ft = st.number_input("Banki átutalási díj (Ft):", min_value=0, step=500, key="banki_dij_ft")
         teljes_szkt = szkt_ft + banki_dij_ft
+
+        # Minden eurós tétel EUR szorzóját azonnal frissítjük az aktiv_eur-ra
+        for t in st.session_state["tetelek"]:
+            if float(t.get("EUR szorzó", 1.0)) > 1.0:
+                t["EUR szorzó"] = aktiv_eur
 
         st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
         df_tetelek = pd.DataFrame(st.session_state["tetelek"]).sort_values(
             by="Terméknév", key=lambda x: x.str.lower()
         ).reset_index(drop=True)
 
-                editor_kulcs = f"tetelek_editor_{eur_arfolyam}"
         szerkesztett_df = st.data_editor(
             df_tetelek,
             use_container_width=True,
             num_rows="dynamic",
-            key=editor_kulcs
+            key=f"tetelek_editor_{aktiv_eur}"
         )
 
-
+        # Kézi módosítások azonnali mentése a memóriába (fülváltás esetére is)
         szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"].fillna(1) * szerkesztett_df["Db / Egység"].fillna(1)
+        st.session_state["tetelek"] = szerkesztett_df.to_dict("records")
 
         suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"]).sum()
         beker_br_l, szall_l, vegso_l, elad_l, haszon_l = [], [], [], [], []
