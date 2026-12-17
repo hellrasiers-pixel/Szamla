@@ -162,7 +162,7 @@ with st.sidebar:
     st.divider()
     arfolyamok = leker_cib_arfolyamok()
     alap_fx = arfolyamok["FX"] if arfolyamok["FX"] else 378.0
-        if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
+    if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
         leker_cib_arfolyamok.clear()
         st.session_state.pop("ron_arfolyam_input", None)
         st.session_state.pop("eur_arfolyam_input", None)
