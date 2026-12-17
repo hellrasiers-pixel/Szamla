@@ -44,33 +44,49 @@ def okos_kategoria_felismeres(nev, alap_szotar):
 
     return tiszta_nev.capitalize()
 
+def torol_egyeni_szabaly():
+    kulcs = st.session_state.get("szotar_torol_sel")
+    if kulcs and "egyeni_szotar" in st.session_state:
+        st.session_state["egyeni_szotar"].pop(kulcs, None)
+    st.session_state["szotar_up_key"] = st.session_state.get("szotar_up_key", 0) + 1
+
 def szotar_oldalsav_ui():
     if "egyeni_szotar" not in st.session_state:
         st.session_state["egyeni_szotar"] = {}
+    if "szotar_up_key" not in st.session_state:
+        st.session_state["szotar_up_key"] = 0
+
     st.divider()
     st.subheader("📚 Saját Kategória Szótár")
-    szotar_fajl = st.file_uploader("Mentett szótár visszatöltése (.json):", type=["json"], key="szotar_up")
+    szotar_fajl = st.file_uploader(
+        "Mentett szótár visszatöltése (.json):",
+        type=["json"],
+        key=f"szotar_up_{st.session_state['szotar_up_key']}"
+    )
     if szotar_fajl:
         try:
             betoltott = json.loads(szotar_fajl.getvalue().decode("utf-8"))
             if isinstance(betoltott, dict):
                 st.session_state["egyeni_szotar"].update(betoltott)
-                st.success(f"{len(betoltott)} saját szabály betöltve!")
+                st.session_state["szotar_up_key"] += 1
+                st.rerun()
         except Exception as e:
             st.error(f"Hibás szótárfájl: {e}")
 
     if st.session_state["egyeni_szotar"]:
         st.caption(f"Aktív saját szabályok: **{len(st.session_state['egyeni_szotar'])} db**")
         with st.expander("✏️ Saját szabályok szerkesztése / törlése"):
-            torlendo = st.selectbox(
+            st.selectbox(
                 "Válassz szabályt a törléshez:",
                 list(st.session_state["egyeni_szotar"].keys()),
                 format_func=lambda k: f"{k} ➔ {st.session_state['egyeni_szotar'][k]}",
                 key="szotar_torol_sel"
             )
-            if st.button("🗑️ Kiválasztott szabály törlése", use_container_width=True):
-                st.session_state["egyeni_szotar"].pop(torlendo, None)
-                st.rerun()
+            st.button(
+                "🗑️ Kiválasztott szabály törlése",
+                use_container_width=True,
+                on_click=torol_egyeni_szabaly
+            )
 
         st.download_button(
             "💾 Saját szótár mentése (.json)",
