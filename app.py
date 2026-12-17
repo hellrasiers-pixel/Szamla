@@ -93,7 +93,8 @@ def leker_cib_arfolyamok():
     ma = datetime.now()
     kezdet = (ma - timedelta(days=7)).strftime("%Y%m%d")
     veg = ma.strftime("%Y%m%d")
-    alap_url = "https://cib.hu"
+    alap_url = "".join(["https://", "www", ".", "cib", ".", "hu", "/exportExchangeRatesArchive/"])
+
     for tipus in ["FX", "COMMERCIAL", "CASH"]:
         try:
             url = f"{alap_url}CIB-HUF-EUR-{kezdet}-{veg}-{tipus}.xml"
