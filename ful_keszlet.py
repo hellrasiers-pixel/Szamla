@@ -187,7 +187,7 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
         df_b = st.session_state["keszlet_beszerzes_df"]
         df_e = st.session_state["keszlet_eladas_df"]
         
-        if df_b is not None or df_e is not None:
+    if df_b is not None or df_e is not None:
         st.divider()
         manualis_parosito_ui(KATEGORIA_SZOTAR, df_b, df_e, mentes_callback=lambda: keszlet_felho_mentes(valasztott_honap))
         st.subheader(f"📋 Kategóriánkénti Készletmérleg ({valasztott_honap})")
