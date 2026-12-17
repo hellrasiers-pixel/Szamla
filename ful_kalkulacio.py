@@ -266,7 +266,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 k_df = k_df[k_df["Kategória"] != "Összesen:"]
                 akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
 
-                excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
+        excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
         ma_budapest = datetime.now(ZoneInfo("Europe/Budapest"))
         ma_str = ma_budapest.strftime("%Y_%m_%d")
         akt_honap = ma_budapest.strftime("%Y-%m")
