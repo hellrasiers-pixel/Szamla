@@ -16,6 +16,15 @@ def szoveg_normalizalas(szoveg):
     s = re.sub(r"[^a-z\s]", " ", s)
     return " ".join(s.split())
 
+@st.cache_data
+def elokeszit_alap_szotar(alap_szotar):
+    norm = dict()
+    for k, v in alap_szotar.items():
+        nk = szoveg_normalizalas(k)
+        if nk:
+            norm[nk] = v
+    return norm
+
 def github_adatok():
     if hasattr(st, "secrets"):
         token = st.secrets.get("GITHUB_TOKEN", "").strip()
@@ -27,7 +36,7 @@ def github_adatok():
 def github_szotar_betoltes():
     token, repo = github_adatok()
     if not token or not repo:
-        return {}
+        return dict()
     try:
         url = f"https://github.com{repo}/contents/sajat_szotar.json"
         req = urllib.request.Request(url, headers={
@@ -40,9 +49,9 @@ def github_szotar_betoltes():
             st.session_state["github_szotar_sha"] = data.get("sha")
             tartalom = base64.b64decode(data["content"]).decode("utf-8")
             betoltott = json.loads(tartalom)
-            return betoltott if isinstance(betoltott, dict) else {}
+            return betoltott if isinstance(betoltott, dict) else dict()
     except Exception:
-        return {}
+        return dict()
 
 def github_szotar_mentes(szotar_dict):
     token, repo = github_adatok()
@@ -84,7 +93,7 @@ def github_szotar_mentes(szotar_dict):
 
 def biztosit_szotar_betoltve():
     if "egyeni_szotar" not in st.session_state:
-        st.session_state["egyeni_szotar"] = {}
+        st.session_state["egyeni_szotar"] = dict()
     if not st.session_state.get("github_szotar_betoltve", False):
         token, _ = github_adatok()
         if token:
@@ -102,19 +111,30 @@ def okos_kategoria_felismeres(nev, alap_szotar):
     if not tiszta_nev:
         return eredeti
 
-    norm_szotar = {szoveg_normalizalas(k): v for k, v in alap_szotar.items()}
-    egyeni_szotar = st.session_state.get("egyeni_szotar", {})
+    szavak = tiszta_nev.split()
+    szavak_halmaz = set(szavak)
+    norm_szotar = elokeszit_alap_szotar(alap_szotar)
+    egyeni_szotar = st.session_state.get("egyeni_szotar", dict())
 
+    # 1. Saját szabályok ellenőrzése (teljes szó vagy kifejezés egyezés előnyben)
     for kulcs, kat in egyeni_szotar.items():
         norm_k = szoveg_normalizalas(kulcs)
-        if norm_k and norm_k in tiszta_nev:
+        if not norm_k:
+            continue
+        if norm_k in szavak_halmaz or (len(norm_k) >= 4 and norm_k in tiszta_nev):
             return kat
 
+    # 2. Alapszótár: pontos szóegyezés keresése
+    for szo in szavak:
+        if szo in norm_szotar:
+            return norm_szotar[szo]
+
+    # 3. Alapszótár: részszó-egyezés (csak legalább 4 karakteres kulcsszavakra, a téves találatok ellen)
     for kulcsszo, kategoria in norm_szotar.items():
-        if kulcsszo and kulcsszo in tiszta_nev:
+        if len(kulcsszo) >= 4 and kulcsszo in tiszta_nev:
             return kategoria
 
-    szavak = tiszta_nev.split()
+    # 4. Hasonlóság-alapú keresés (elgépelések javítása)
     szotar_kulcsok = list(norm_szotar.keys())
     for szo in szavak:
         if len(szo) >= 4:
@@ -189,7 +209,7 @@ def szotar_oldalsav_ui():
 def manualis_parosito_ui(alap_szotar, df_b, df_e):
     biztosit_szotar_betoltve()
     ismert_kats = sorted(list(set(alap_szotar.values())))
-    ossz_kat = set(list(df_b["Kategória"] if df_b is not None else []) + list(df_e["Kategória"] if df_e is not None else []))
+    ossz_kat = set(list(df_b["Kategória"] if df_b is not None else list()) + list(df_e["Kategória"] if df_e is not None else list()))
     ismeretlen_kats = sorted([
         k for k in ossz_kat
         if k not in ismert_kats and k not in st.session_state["egyeni_szotar"].values()
@@ -218,5 +238,3 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e):
                         st.session_state["keszlet_beszerzes_df"] = df_b.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
                     if df_e is not None:
                         df_e["Kategória"] = df_e["Kategória"].replace(valasztott_tetel, cel_kategoria)
-                        st.session_state["keszlet_eladas_df"] = df_e.groupby("Kategória", as_index=False)["Eladott_db"].sum()
-                    st.rerun()
