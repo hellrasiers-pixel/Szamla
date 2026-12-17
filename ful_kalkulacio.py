@@ -9,13 +9,51 @@ from PIL import Image, ImageOps
 from kalk_ai import ai_szamla_beolvasas
 from kalk_excel import general_kalkulacio_excel
 from kalk_viber import megjelenit_viber_blokk
+
 def tisztit_termeknev(nev):
     if not nev:
         return ""
     s = str(nev).strip()
     s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
-    return " ".join(s.split()).strip(" -:/;")
+    return " ".join(s.split()).strip(" -:/;,")
 
+def szinkronizal_szerkeszteseket():
+    if "tetelek_editor" not in st.session_state or not st.session_state["tetelek"]:
+        return
+    valtozasok = st.session_state["tetelek_editor"]
+    
+    # Az aktuálisan megjelenített (ABC sorrendbe rendezett) lista lekérése
+    df_jelenlegi = pd.DataFrame(st.session_state["tetelek"]).sort_values(
+        by="Terméknév", key=lambda x: x.str.lower()
+    ).reset_index(drop=True)
+
+    # 1. Meglévő sorok módosításainak átvezetése
+    for idx_str, modositott_oszlopok in valtozasok.get("edited_rows", {}).items():
+        idx = int(idx_str)
+        if idx < len(df_jelenlegi):
+            for oszlop, uj_ertek in modositott_oszlopok.items():
+                df_jelenlegi.at[idx, oszlop] = uj_ertek
+
+    # 2. Törölt sorok eltávolítása
+    torolt_indexek = valtozasok.get("deleted_rows", [])
+    if torolt_indexek:
+        df_jelenlegi = df_jelenlegi.drop(index=torolt_indexek).reset_index(drop=True)
+
+    # 3. Újonnan hozzáadott sorok felvétele
+    hozzaadott_sorok = valtozasok.get("added_rows", [])
+    if hozzaadott_sorok:
+        uj_sorok_df = pd.DataFrame(hozzaadott_sorok)
+        df_jelenlegi = pd.concat([df_jelenlegi, uj_sorok_df], ignore_index=True)
+        # Alapértelmezett értékek pótlása üres celláknál
+        alap_ertekek = {
+            "Terméknév": "Új termék", "Kategória": "Ismeretlen",
+            "Egység (Box)": 1, "Db / Egység": 1, "Összes db": 1,
+            "Cserép": "", "Hossz": 0, "Alapár": 0.0, "EUR szorzó": 1.0,
+            "ÁFA szorzó": 1.27, "Súlyozás": 0.0, "Haszon szorzó": 1.30, "Fix eladási ár": 0
+        }
+        df_jelenlegi.fillna(value=alap_ertekek, inplace=True)
+
+    st.session_state["tetelek"] = df_jelenlegi.to_dict("records")
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal):
     col_head1, col_head2 = st.columns([3, 1])
@@ -31,10 +69,18 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             st.session_state["foto_uploader_key"] += 1
             st.rerun()
 
-    tab_xls, tab_foto = st.tabs(["📁 Excel beolvasás (Külföldi / Mentett)", "📸 Számlafotó / Jegyzet beolvasása (AI)"])
+    tab_xls, tab_foto = st.tabs([
+        "📁 Excel beolvasás (Külföldi / Mentett)", 
+        "📸 Számlafotó / Jegyzet beolvasása (AI)"
+    ])
 
     with tab_xls:
-        xls_fajlok = st.file_uploader("Válassz ki 1 vagy több Excel fájlt (külföldi számlát vagy kiszámolt virag_kalkulacio_...xlsx fájlt):", type=["xls", "xlsx"], accept_multiple_files=True, key="xls_uploader")
+        xls_fajlok = st.file_uploader(
+            "Válassz ki 1 vagy több Excel fájlt (külföldi számlát vagy kiszámolt virag_kalkulacio_...xlsx fájlt):", 
+            type=["xls", "xlsx"], 
+            accept_multiple_files=True, 
+            key="xls_uploader"
+        )
         if xls_fajlok:
             uj_beolvasva = False
             for f in xls_fajlok:
@@ -46,7 +92,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     if "Kalkulacio" in xl_check.sheet_names:
                         df_mentett = xl_check.parse("Kalkulacio")
                         for _, row in df_mentett.iterrows():
-                            nev = str(row.get("Terméknév", "")).strip()
+                            nev = tisztit_termeknev(row.get("Terméknév", ""))
                             if not nev or nev.lower() == "nan":
                                 continue
                             box = int(round(szamra_konvertal(row.get("Box", 1)))) or 1
@@ -99,7 +145,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     for i in range(fejlec_idx + 1, len(df_raw)):
                         if idx_name is None or pd.isna(df_raw.iloc[i, idx_name]):
                             continue
-                        nev = str(df_raw.iloc[i, idx_name]).strip()
+                        nev = tisztit_termeknev(df_raw.iloc[i, idx_name])
                         if not nev or nev.lower() == "nan":
                             continue
                         num = szamra_konvertal(df_raw.iloc[i, idx_num]) if idx_num is not None else 1
@@ -130,6 +176,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 if st.session_state["transport_eur_osszeg"] > 0:
                     st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
                 st.rerun()
+
     with tab_foto:
         st.info("💡 **Tipp több képhez mobilon:** A galériában tartsd hosszan nyomva az első képet, majd pipáld ki az összes többit egyszerre!")
         kepek = st.file_uploader("Válassz ki 1 vagy több számlaképet egyszerre:", type=["jpg", "jpeg", "png", "webp", "heic", "heif"], accept_multiple_files=True, key=f"foto_uploader_{st.session_state['foto_uploader_key']}")
@@ -137,114 +184,3 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             uj_kepek = [k for k in kepek if f"img_{k.name}_{k.size}" not in st.session_state["feldolgozott_fajlok"]]
             if uj_kepek:
                 st.success(f"📸 **{len(uj_kepek)} db új számlafotó** készen áll a beolvasásra!")
-                if not api_key:
-                    st.warning("⚠️ Add meg a Google Gemini API kulcsodat a bal oldali ⚙️ Beállítások menüben!")
-                elif st.button(f"🔍 Összes ({len(uj_kepek)} db) új fotó beolvasása most", type="primary", use_container_width=True):
-                    with st.spinner(f"{len(uj_kepek)} db kép feldolgozása egyszerre..."):
-                        try:
-                            img_bytes_lista = []
-                            for kep in uj_kepek:
-                                img = ImageOps.exif_transpose(Image.open(kep))
-                                if img.mode != "RGB":
-                                    img = img.convert("RGB")
-                                img.thumbnail((1400, 1400))
-                                buf = io.BytesIO()
-                                img.save(buf, format="JPEG", quality=82)
-                                img_bytes_lista.append(buf.getvalue())
-
-                            valasz_szoveg = ai_szamla_beolvasas(img_bytes_lista, api_key)
-                            tiszta_json = re.sub(r"^```json\s*|\s*```$", "", valasz_szoveg.strip())
-                            adatok = json.loads(tiszta_json, strict=False)
-                            if isinstance(adatok, dict):
-                                adatok = [adatok]
-
-                            for t in adatok:
-                                nev = str(t.get("termeknev", "Ismeretlen")).strip()
-                                db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
-                                ar = szamra_konvertal(t.get("egysegar_ft", 0))
-                                afa = szamra_konvertal(t.get("afa_szorzo", 1.27)) or 1.0
-                                st.session_state["tetelek"].append({
-                                    "Terméknév": nev, "Kategória": kategoria_felismeres(nev),
-                                    "Egység (Box)": db, "Db / Egység": 1, "Összes db": db,
-                                    "Cserép": "", "Hossz": 0, "Alapár": ar, "EUR szorzó": 1.0,
-                                    "ÁFA szorzó": afa, "Súlyozás": 0.0, "Haszon szorzó": 1.30, "Fix eladási ár": 0
-                                })
-                            for kep in uj_kepek:
-                                st.session_state["feldolgozott_fajlok"].add(f"img_{kep.name}_{kep.size}")
-                            st.session_state["foto_uploader_key"] += 1
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Hiba a fotók feldolgozásakor: {e}")
-            else:
-                st.info("✅ Ezek a képek már be vannak olvasva.")
-
-    if st.session_state["tetelek"]:
-        st.subheader("2️⃣ Szállítási költség és banki díj")
-        c1, c2 = st.columns(2)
-        with c1:
-            if st.session_state["transport_eur_osszeg"] > 0:
-                st.info(f"Fájlból kiolvasott Transport: **{st.session_state['transport_eur_osszeg']:.2f} EUR**")
-            szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, step=1000, key="szkt_ft")
-        with c2:
-            banki_dij_ft = st.number_input("Banki átutalási díj (Ft):", min_value=0, step=500, key="banki_dij_ft")
-        teljes_szkt = szkt_ft + banki_dij_ft
-
-        st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
-        df_tetelek = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
-        szerkesztett_df = st.data_editor(df_tetelek, use_container_width=True, num_rows="dynamic", key="tetelek_editor")
-
-        suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"]).sum()
-        beker_br_l, szall_l, vegso_l, elad_l, haszon_l = [], [], [], [], []
-        for _, row in szerkesztett_df.iterrows():
-            db = float(row["Összes db"] or 0)
-            beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
-            suly = float(row["Súlyozás"] or 0)
-            szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
-            vegso_beker = beker_br + szall_egyseg
-            fix_ar = float(row["Fix eladási ár"] or 0)
-            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
-            beker_br_l.append(beker_br)
-            szall_l.append(szall_egyseg)
-            vegso_l.append(vegso_beker)
-            elad_l.append(eladasi)
-            haszon_l.append(round((eladasi - vegso_beker) * db))
-
-        szerkesztett_df["Bruttó ár (Ft)"] = beker_br_l
-        szerkesztett_df["Szállítás/db (Ft)"] = szall_l
-        szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
-        szerkesztett_df["Eladási ár (Ft)"] = elad_l
-        szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
-        m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
-        m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
-
-        with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
-            korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
-            if korabbi_xlsx:
-                try:
-                    st.session_state["korabbi_kategoria_df"] = pd.read_excel(korabbi_xlsx, sheet_name="Kategoria_Osszesito")
-                    st.success("Korábbi havi összesítő sikeresen betöltve!")
-                except Exception as e:
-                    st.error(f"Nem található 'Kategoria_Osszesito' munkalap: {e}")
-
-        akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
-            Beszerzett_db=("Összes db", "sum"),
-            Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
-            Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
-        )
-        if st.session_state["korabbi_kategoria_df"] is not None:
-            k_df = st.session_state["korabbi_kategoria_df"].copy()
-            if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
-                k_df = k_df[k_df["Kategória"] != "Összesen:"]
-                akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
-
-        excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
-        ma_str = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y_%m_%d")
-        st.download_button("📥 Kész Excel Letöltése (.xlsx)", data=excel_bytes, file_name=f"virag_kalkulacio_{ma_str}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", use_container_width=True)
-
-        megjelenit_viber_blokk(szerkesztett_df)
-    else:
-        st.info("👆 Tölts fel egy külföldi Excel számlát, egy korábban kiszámolt Excel fájlt (virag_kalkulacio_...xlsx) a Viber árlista újraküldéséhez, vagy fotózz be egy számlát a kezdéshez!")
-
