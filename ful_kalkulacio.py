@@ -38,7 +38,12 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
     tab_xls, tab_foto = st.tabs(["📁 Excel beolvasás (Külföldi / Mentett)", "📸 Számlafotó / Jegyzet (AI)"])
 
     with tab_xls:
-        xls_fajlok = st.file_uploader("Válassz ki 1 vagy több Excel fájlt:", type=["xls", "xlsx"], accept_multiple_files=True, key=f"xls_uploader_{st.session_state.get('xls_uploader_key', 0)}")
+        xls_fajlok = st.file_uploader(
+            "Válassz ki 1 vagy több Excel fájlt:",
+            type=["xls", "xlsx"],
+            accept_multiple_files=True,
+            key=f"xls_uploader_{st.session_state.get('xls_uploader_key', 0)}"
+        )
         if xls_fajlok:
             uj_beolvasva = False
             for f in xls_fajlok:
@@ -49,6 +54,9 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     xl_check = pd.ExcelFile(f)
                     if "Kalkulacio" in xl_check.sheet_names:
                         df_m = xl_check.parse("Kalkulacio")
+                        van_mentett_eur = "EUR szorzó" in df_m.columns
+                        van_mentett_afa = "ÁFA szorzó" in df_m.columns
+
                         for _, row in df_m.iterrows():
                             nev = tisztit_termeknev(row.get("Terméknév", ""))
                             if not nev or nev.lower() == "nan":
@@ -57,11 +65,21 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             db_b = int(round(szamra_konvertal(row.get("Db/Box", 1)))) or 1
                             alap = szamra_konvertal(row.get("Alapár", 0))
                             kat = str(row.get("Kategória", "")).strip() if pd.notna(row.get("Kategória")) and str(row.get("Kategória")).strip() else kategoria_felismeres(nev)
+
+                            # Ha az Excel tartalmazza a mentett szorzókat, azokat használjuk, különben becslünk
+                            if van_mentett_eur and pd.notna(row.get("EUR szorzó")):
+                                mentett_eur = szamra_konvertal(row.get("EUR szorzó"))
+                                alk_eur = eur_arfolyam if mentett_eur > 1.0 else 1.0
+                            else:
+                                alk_eur = eur_arfolyam if 0 < alap < 100 else 1.0
+
+                            alk_afa = szamra_konvertal(row.get("ÁFA szorzó")) if (van_mentett_afa and pd.notna(row.get("ÁFA szorzó"))) else 1.27
+
                             st.session_state["tetelek"].append({
                                 "Terméknév": nev, "Kategória": kat, "Egység (Box)": box, "Db / Egység": db_b,
                                 "Összes db": box * db_b, "Cserép": str(row.get("Cserép", "")).strip() if pd.notna(row.get("Cserép")) else "",
                                 "Hossz": szamra_konvertal(row.get("Hossz", 0)), "Alapár": alap,
-                                "EUR szorzó": eur_arfolyam if 0 < alap < 100 else 1.0, "ÁFA szorzó": 1.27,
+                                "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa or 1.0,
                                 "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
                                 "Fix eladási ár": int(round(szamra_konvertal(row.get("Eladási ár (+30%)", 0))))
                             })
@@ -124,7 +142,12 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 st.rerun()
 
     with tab_foto:
-        kepek = st.file_uploader("Válassz ki 1 vagy több számlaképet:", type=["jpg", "jpeg", "png", "webp", "heic", "heif"], accept_multiple_files=True, key=f"foto_uploader_{st.session_state['foto_uploader_key']}")
+        kepek = st.file_uploader(
+            "Válassz ki 1 vagy több számlaképet:",
+            type=["jpg", "jpeg", "png", "webp", "heic", "heif"],
+            accept_multiple_files=True,
+            key=f"foto_uploader_{st.session_state['foto_uploader_key']}"
+        )
         if kepek:
             uj_kepek = [k for k in kepek if f"img_{k.name}_{k.size}" not in st.session_state["feldolgozott_fajlok"]]
             if uj_kepek:
@@ -148,92 +171,3 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
                                 st.session_state["tetelek"].append({
                                     "Terméknév": nev, "Kategória": kategoria_felismeres(nev),
-                                    "Egység (Box)": db, "Db / Egység": 1, "Összes db": db, "Cserép": "", "Hossz": 0,
-                                    "Alapár": szamra_konvertal(t.get("egysegar_ft", 0)), "EUR szorzó": 1.0,
-                                    "ÁFA szorzó": szamra_konvertal(t.get("afa_szorzo", 1.27)) or 1.0,
-                                    "Súlyozás": 0.0, "Haszon szorzó": 1.30, "Fix eladási ár": 0
-                                })
-                            for kep in uj_kepek:
-                                st.session_state["feldolgozott_fajlok"].add(f"img_{kep.name}_{kep.size}")
-                            st.session_state["foto_uploader_key"] += 1
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Hiba: {e}")
-
-    if st.session_state["tetelek"]:
-        st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            aktiv_eur = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(eur_arfolyam), step=0.5, key="fo_eur_input")
-            if st.session_state.get("transport_eur_osszeg", 0) > 0:
-                st.caption(f"Transport: **{st.session_state['transport_eur_osszeg']:.2f} EUR**")
-        with c2:
-            alap_szkt = int(round(st.session_state["transport_eur_osszeg"] * aktiv_eur)) if st.session_state.get("transport_eur_osszeg", 0) > 0 else st.session_state.get("szkt_ft", 84000)
-            szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=1000, key="szkt_ft_uj")
-        with c3:
-            banki_dij_ft = st.number_input("Banki átutalási díj (Ft):", min_value=0, step=500, key="banki_dij_ft")
-        teljes_szkt = szkt_ft + banki_dij_ft
-
-        for t in st.session_state["tetelek"]:
-            if float(t.get("EUR szorzó", 1.0)) > 1.0:
-                t["EUR szorzó"] = aktiv_eur
-
-        st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
-        df_tetelek = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
-        szerkesztett_df = st.data_editor(df_tetelek, use_container_width=True, num_rows="dynamic", key=f"tetelek_editor_{aktiv_eur}")
-        szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"].fillna(1) * szerkesztett_df["Db / Egység"].fillna(1)
-        st.session_state["tetelek"] = szerkesztett_df.to_dict("records")
-
-        suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"]).sum()
-        beker_br_l, szall_l, vegso_l, elad_l, haszon_l = [], [], [], [], []
-        for _, row in szerkesztett_df.iterrows():
-            db = float(row["Összes db"] or 0)
-            beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
-            suly = float(row["Súlyozás"] or 0)
-            szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
-            vegso_beker = beker_br + szall_egyseg
-            fix_ar = float(row["Fix eladási ár"] or 0)
-            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
-            beker_br_l.append(beker_br)
-            szall_l.append(szall_egyseg)
-            vegso_l.append(vegso_beker)
-            elad_l.append(eladasi)
-            haszon_l.append(round((eladasi - vegso_beker) * db))
-
-        szerkesztett_df["Bruttó ár (Ft)"] = beker_br_l
-        szerkesztett_df["Szállítás/db (Ft)"] = szall_l
-        szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
-        szerkesztett_df["Eladási ár (Ft)"] = elad_l
-        szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
-        m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
-        m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
-
-        with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
-            korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
-            if korabbi_xlsx:
-                try:
-                    st.session_state["korabbi_kategoria_df"] = pd.read_excel(korabbi_xlsx, sheet_name="Kategoria_Osszesito")
-                    st.success("Korábbi havi összesítő betöltve!")
-                except Exception as e:
-                    st.error(f"Hiba: {e}")
-
-        akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
-            Beszerzett_db=("Összes db", "sum"),
-            Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
-            Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
-        )
-        if st.session_state["korabbi_kategoria_df"] is not None:
-            k_df = st.session_state["korabbi_kategoria_df"].copy()
-            if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
-                k_df = k_df[k_df["Kategória"] != "Összesen:"]
-                akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
-
-        excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
-        ma_str = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y_%m_%d")
-        st.download_button("📥 Kész Excel Letöltése (.xlsx)", data=excel_bytes, file_name=f"virag_kalkulacio_{ma_str}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", use_container_width=True)
-        megjelenit_viber_blokk(szerkesztett_df)
-    else:
-        st.info("👆 Tölts fel egy külföldi Excel számlát, egy korábban kiszámolt Excel fájlt (virag_kalkulacio_...xlsx) a Viber árlista újraküldéséhez, vagy fotózz be egy számlát a kezdéshez!")
