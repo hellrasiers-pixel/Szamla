@@ -166,12 +166,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             adatok = json.loads(re.sub(r"^```json\s*|\s*```$", "", ai_szamla_beolvasas(img_bytes, api_key).strip()), strict=False)
                             if isinstance(adatok, dict):
                                 adatok = [adatok]
-                            for t in adatok:
-                                nev = tisztit_termeknev(t.get("termeknev", "Ismeretlen")) or "Ismeretlen"
-                                db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
-                                st.session_state["tetelek"].append({
-                                    "Terméknév": nev, "Kategória": kategoria_felismeres(nev),
-                                                                for t in adatok:
+                            for t in adatok: 
                                 nev = tisztit_termeknev(t.get("termeknev", "Ismeretlen")) or "Ismeretlen"
                                 db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
                                 st.session_state["tetelek"].append({
