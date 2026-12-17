@@ -2,10 +2,23 @@ import re
 import streamlit as st
 import pandas as pd
 
-NEM_NOVENY_BESZALLITOK = [
-    r"magyar közút", r"útdíj", r"telekom", r"\bshell\b", r"\bmol\b", r"\bomv\b",
-    r"mega-truck", r"\bnav\b", r"könyvel", r"bank", r"biztosít", r"posta"
-]
+TELJES_SZAVAK = {"shell", "mol", "omv", "nav"}
+RESZ_SZOVEGEK = ["magyar közút", "útdíj", "telekom", "mega-truck", "könyvel", "bank", "biztosít", "posta"]
+
+def rezsi_szamla_e(kiallito):
+    nev = kiallito.lower()
+    if any(r in nev for r in RESZ_SZOVEGEK):
+        return True
+    szavak = set(re.split(r"[^a-z0-9áéíóöőúüű]+", nev))
+    return bool(szavak & TELJES_SZAVAK)
+
+def torol_bejovo():
+    st.session_state["ellenorzo_bejovo_df"] = None
+    st.session_state["ell_bej_key"] = st.session_state.get("ell_bej_key", 0) + 1
+
+def torol_kimeno():
+    st.session_state["ellenorzo_kimeno_df"] = None
+    st.session_state["ell_kim_key"] = st.session_state.get("ell_kim_key", 0) + 1
 
 def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
     st.subheader("🧾 Számlázz.hu Bejövő Számlák Ellenőrzője & Havi Mérleg")
@@ -47,13 +60,12 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                         netto = szamra_konvertal(r[netto_col]) if netto_col else 0.0
                         datum = str(r[kelt_col]).strip() if kelt_col and pd.notna(r[kelt_col]) else ""
 
-                        rezsi_e = any(re.search(k, kiall.lower()) for k in NEM_NOVENY_BESZALLITOK)
                         tisztitott_sorok.append({
                             "Feldolgozva": st.session_state["pipalt_szamlak"].get(szam, False),
                             "Dátum": datum,
                             "Számlaszám": szam,
                             "Kiállító": kiall,
-                            "Típus": "Rezsi / Üzemanyag / Útdíj" if rezsi_e else "Növény beszállító",
+                            "Típus": "Rezsi / Üzemanyag / Útdíj" if rezsi_szamla_e(kiall) else "Növény beszállító",
                             "Nettó (Ft)": int(round(netto)),
                             "Bruttó (Ft)": int(round(brutto))
                         })
@@ -63,10 +75,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
 
         if st.session_state["ellenorzo_bejovo_df"] is not None:
             st.success("✅ Bejövő számlák betöltve!")
-            if st.button("🗑️ Bejövő lista törlése", key="del_ell_bej"):
-                st.session_state["ellenorzo_bejovo_df"] = None
-                st.session_state["ell_bej_key"] += 1
-                st.rerun()
+            st.button("🗑️ Bejövő lista törlése", key="del_ell_bej", on_click=torol_bejovo)
 
     with ec2:
         st.markdown("#### 2️⃣ Kimenő számlák (opcionális, a mérleghez)")
@@ -96,10 +105,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
 
         if st.session_state["ellenorzo_kimeno_df"] is not None:
             st.success(f"✅ Kimenő forgalom betöltve: {st.session_state['ellenorzo_kimeno_df']:,} Ft".replace(",", " "))
-            if st.button("🗑️ Kimenő törlése", key="del_ell_kim"):
-                st.session_state["ellenorzo_kimeno_df"] = None
-                st.session_state["ell_kim_key"] += 1
-                st.rerun()
+            st.button("🗑️ Kimenő törlése", key="del_ell_kim", on_click=torol_kimeno)
 
     if st.session_state["ellenorzo_bejovo_df"] is not None:
         st.divider()
