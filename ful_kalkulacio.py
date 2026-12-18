@@ -22,6 +22,7 @@ def uj_lista_inditasa():
     st.session_state["feldolgozott_fajlok"] = set()
     st.session_state["transport_eur_osszeg"] = 0.0
     st.session_state["szkt_ft"] = 0
+    st.session_state["hianyzik_transport"] = False
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
     st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
@@ -139,6 +140,9 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             if uj_beolvasva:
                 if st.session_state["transport_eur_osszeg"] > 0:
                     st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
+                    st.session_state["hianyzik_transport"] = False
+                else:
+                    st.session_state["hianyzik_transport"] = True
                 st.rerun()
 
     with tab_foto:
@@ -200,6 +204,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         with c2:
             alap_szkt = int(round(st.session_state["transport_eur_osszeg"] * aktiv_eur)) if st.session_state.get("transport_eur_osszeg", 0) > 0 else st.session_state.get("szkt_ft", 0)
             szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=100, key="szkt_ft_uj")
+            if st.session_state.get("hianyzik_transport") and szkt_ft == 0:
+                st.warning("⚠️ A betöltött Excelben nem volt 'Transport' sor! Ha volt fuvardíj, írd be ide kézzel.")
 
         with c3:
             banki_dij_ft = st.number_input("Banki átutalási díj (Ft):", min_value=0, step=500, key="banki_dij_ft")
