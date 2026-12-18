@@ -147,7 +147,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "Hossz": szamra_konvertal(df_raw.iloc[i, idx_len]) if idx_len is not None else 0,
                             "Alapár": price, "EUR szorzó": eur_arfolyam, "ÁFA szorzó": 1.27,
                             "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0,
-                            "Mar_kiszamolt": True
+                            "Mar_kiszamolt": False
                         })
                         hozzaadott_db += 1
                     st.session_state["feldolgozott_fajlok"].add(fajl_id)
@@ -263,7 +263,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 st.warning("⚠️ Nem volt 'Transport' sor! Írd be balra euróban (pl. 100), és átszámolom.")
 
         with c3:
-            mar_tartalmazza = st.session_state.get("mentett_szkt_betoltve", False)
             auto_banki = 0 if mar_tartalmazza else int(round(utalt_osszeg_ft * (banki_dij_szazalek / 100.0)))
             banki_dij_ft = st.number_input(
                 f"Banki átutalási díj ({banki_dij_szazalek:.2f}%, Ft):",
@@ -414,7 +413,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "Hossz": szamra_konvertal(row.get("Hossz", 0)), "Alapár": alap,
                             "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa,
                             "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
-                            "Fix eladási ár": eladasi_mentett
+                            "Fix eladási ár": eladasi_mentett,
+                            "Mar_kiszamolt": True
                         })
                         hozzaadva += 1
 
