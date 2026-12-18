@@ -91,6 +91,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa or 1.0,
                                 "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
                                 "Fix eladási ár": eladasi_mentett
+                                "Mar_kiszamolt": True
                             })
                             hozzaadott_db += 1
 
@@ -146,6 +147,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "Hossz": szamra_konvertal(df_raw.iloc[i, idx_len]) if idx_len is not None else 0,
                             "Alapár": price, "EUR szorzó": eur_arfolyam, "ÁFA szorzó": 1.27,
                             "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0
+                            "Mar_kiszamolt": True
                         })
                         hozzaadott_db += 1
                     st.session_state["feldolgozott_fajlok"].add(fajl_id)
@@ -214,6 +216,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                     "Súlyozás": nyers_ar if eur_e else 0.0,
                                     "Haszon szorzó": 1.30,
                                     "Fix eladási ár": 0
+                                    "Mar_kiszamolt": False
                                 })
                             for kep in uj_kepek:
                                 st.session_state["feldolgozott_fajlok"].add(f"img_{kep.name}_{kep.size}")
@@ -363,11 +366,12 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
         szerkesztett_df["Eladási ár (Ft)"] = elad_l
         szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
+        szerkesztett_df["Mar_kiszamolt"] = szerkesztett_df.get("Mar_kiszamolt", pd.Series(False, index=szerkesztett_df.index)).fillna(False)
 
         mentendo_oszlopok = [
             "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
             "Cserép", "Hossz", "Alapár", "EUR szorzó", "ÁFA szorzó",
-            "Súlyozás", "Haszon szorzó", "Fix eladási ár"
+            "Súlyozás", "Haszon szorzó", "Fix eladási ár", "Mar_kiszamolt"
         ]
         st.session_state["tetelek"] = szerkesztett_df[mentendo_oszlopok].to_dict("records")
 
