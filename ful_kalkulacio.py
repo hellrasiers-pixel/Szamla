@@ -132,6 +132,11 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "Alapár": price, "EUR szorzó": eur_arfolyam, "ÁFA szorzó": 1.27,
                             "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0
                         })
+                    if st.session_state["transport_eur_osszeg"] == 0:
+                        st.session_state["hianyzik_transport"] = True
+                    st.session_state["feldolgozott_fajlok"].add(fajl_id)
+                    uj_beolvasva = True
+    
                     st.session_state["feldolgozott_fajlok"].add(fajl_id)
                     uj_beolvasva = True
                 except Exception as e:
