@@ -218,136 +218,138 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         teljes_szkt = szkt_ft + banki_dij_ft
 
 
-        st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
-        df_alap = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
-        df_alap["Összes db"] = df_alap["Egység (Box)"].fillna(1) * df_alap["Db / Egység"].fillna(1)
+        @st.fragment
+        def megjelenit_szerkesztheto_tablazat():
+            st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
+            df_alap = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
+            df_alap["Összes db"] = df_alap["Egység (Box)"].fillna(1) * df_alap["Db / Egység"].fillna(1)
 
-        # Előzetes árkalkuláció a megjelenítéshez
-        suly_osszeg = (df_alap["Összes db"] * df_alap["Súlyozás"]).sum()
-        beker_br_l, szall_l, vegso_l, elad_l, haszon_l = list(), list(), list(), list(), list()
-        for _, row in df_alap.iterrows():
-            db = float(row["Összes db"] or 0)
-            beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
-            suly = float(row["Súlyozás"] or 0)
-            szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
-            vegso_beker = beker_br + szall_egyseg
-            fix_ar = float(row["Fix eladási ár"] or 0)
-            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
-            beker_br_l.append(beker_br)
-            szall_l.append(szall_egyseg)
-            vegso_l.append(vegso_beker)
-            elad_l.append(eladasi)
-            haszon_l.append(round((eladasi - vegso_beker) * db))
+            suly_osszeg = (df_alap["Összes db"] * df_alap["Súlyozás"]).sum()
+            beker_br_l, szall_l, vegso_l, elad_l, haszon_l = list(), list(), list(), list(), list()
+            for _, row in df_alap.iterrows():
+                db = float(row["Összes db"] or 0)
+                beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
+                suly = float(row["Súlyozás"] or 0)
+                szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
+                vegso_beker = beker_br + szall_egyseg
+                fix_ar = float(row["Fix eladási ár"] or 0)
+                eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
+                beker_br_l.append(beker_br)
+                szall_l.append(szall_egyseg)
+                vegso_l.append(vegso_beker)
+                elad_l.append(eladasi)
+                haszon_l.append(round((eladasi - vegso_beker) * db))
 
-        df_alap["Bruttó ár (Ft)"] = beker_br_l
-        df_alap["Szállítás/db (Ft)"] = szall_l
-        df_alap["Bekerülési ár (Ft)"] = vegso_l
-        df_alap["Eladási ár (Ft)"] = elad_l
-        df_alap["Össz. haszon (Ft)"] = haszon_l
+            df_alap["Bruttó ár (Ft)"] = beker_br_l
+            df_alap["Szállítás/db (Ft)"] = szall_l
+            df_alap["Bekerülési ár (Ft)"] = vegso_l
+            df_alap["Eladási ár (Ft)"] = elad_l
+            df_alap["Össz. haszon (Ft)"] = haszon_l
 
-        lathato_oszlopok = [
-            "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
-            "Bekerülési ár (Ft)", "Haszon szorzó", "Fix eladási ár", "Eladási ár (Ft)", "Össz. haszon (Ft)"
-        ]
-        csak_olvashato = ["Összes db", "Bekerülési ár (Ft)", "Eladási ár (Ft)", "Össz. haszon (Ft)"]
+            lathato_oszlopok = [
+                "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
+                "Bekerülési ár (Ft)", "Haszon szorzó", "Fix eladási ár", "Eladási ár (Ft)", "Össz. haszon (Ft)"
+            ]
+            csak_olvashato = ["Összes db", "Bekerülési ár (Ft)", "Eladási ár (Ft)", "Össz. haszon (Ft)"]
 
-        szerkesztett_df = st.data_editor(
-            df_alap,
-            column_order=lathato_oszlopok,
-            disabled=csak_olvashato,
-            use_container_width=True,
-            num_rows="dynamic",
-            key=f"tetelek_editor_{aktiv_eur}_{teljes_szkt}"
-        )
-
-        # Ha szerkesztettél valamit (darabszám, szorzó, fix ár), újraszámoljuk az értékeket
-        szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"].fillna(1) * szerkesztett_df["Db / Egység"].fillna(1)
-        suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"].fillna(0)).sum()
-        beker_br_l, szall_l, vegso_l, elad_l, haszon_l = list(), list(), list(), list(), list()
-        for _, row in szerkesztett_df.iterrows():
-            db = float(row["Összes db"] or 0)
-            beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
-            suly = float(row["Súlyozás"] or 0)
-            szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
-            vegso_beker = beker_br + szall_egyseg
-            fix_ar = float(row["Fix eladási ár"] or 0)
-            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
-            beker_br_l.append(beker_br)
-            szall_l.append(szall_egyseg)
-            vegso_l.append(vegso_beker)
-            elad_l.append(eladasi)
-            haszon_l.append(round((eladasi - vegso_beker) * db))
-
-        szerkesztett_df["Bruttó ár (Ft)"] = beker_br_l
-        szerkesztett_df["Szállítás/db (Ft)"] = szall_l
-        szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
-        szerkesztett_df["Eladási ár (Ft)"] = elad_l
-        szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
-
-        mentendo_oszlopok = [
-            "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
-            "Cserép", "Hossz", "Alapár", "EUR szorzó", "ÁFA szorzó",
-            "Súlyozás", "Haszon szorzó", "Fix eladási ár"
-        ]
-        uj_tetelek = szerkesztett_df[mentendo_oszlopok].to_dict("records")
-        if uj_tetelek != st.session_state["tetelek"]:
-            st.session_state["tetelek"] = uj_tetelek
-            st.rerun()
-
-
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
-        m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
-        m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
-
-        with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
-            korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
-            if korabbi_xlsx:
-                try:
-                    st.session_state["korabbi_kategoria_df"] = pd.read_excel(korabbi_xlsx, sheet_name="Kategoria_Osszesito")
-                    st.success("Korábbi havi összesítő betöltve!")
-                except Exception as e:
-                    st.error(f"Hiba: {e}")
-
-        akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
-            Beszerzett_db=("Összes db", "sum"),
-            Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
-            Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
-        )
-        if st.session_state["korabbi_kategoria_df"] is not None:
-            k_df = st.session_state["korabbi_kategoria_df"].copy()
-            if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
-                k_df = k_df[k_df["Kategória"] != "Összesen:"]
-                akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
-
-        excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
-        ma_budapest = datetime.now(ZoneInfo("Europe/Budapest"))
-        ma_str = ma_budapest.strftime("%Y_%m_%d")
-        akt_honap = ma_budapest.strftime("%Y-%m")
-
-        bc1, bc2 = st.columns(2)
-        with bc1:
-            st.download_button(
-                "📥 Kész Excel Letöltése (.xlsx)",
-                data=excel_bytes,
-                file_name=f"virag_kalkulacio_{ma_str}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                type="primary",
-                use_container_width=True
+            szerkesztett_df = st.data_editor(
+                df_alap,
+                column_order=lathato_oszlopok,
+                disabled=csak_olvashato,
+                use_container_width=True,
+                num_rows="dynamic",
+                key=f"tetelek_editor_{aktiv_eur}_{teljes_szkt}"
             )
-        with bc2:
-            if st.button(f"☁️ Hozzáadás a havi készlethez ({akt_honap})", use_container_width=True):
-                from ful_keszlet import keszlet_felho_betoltes, keszlet_felho_mentes
-                keszlet_felho_betoltes(akt_honap)
-                uj_besz = szerkesztett_df.groupby("Kategória", as_index=False)["Összes db"].sum().rename(columns={"Összes db": "Beszerzett_db"})
-                if st.session_state["keszlet_beszerzes_df"] is not None:
-                    uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
-                st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
-                keszlet_felho_mentes(akt_honap)
-                st.success(f"✅ Sikeresen hozzáadva a(z) {akt_honap} havi készlethez!")
 
-        megjelenit_viber_blokk(szerkesztett_df)
+            szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"].fillna(1) * szerkesztett_df["Db / Egység"].fillna(1)
+            suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"].fillna(0)).sum()
+            beker_br_l, szall_l, vegso_l, elad_l, haszon_l = list(), list(), list(), list(), list()
+            for _, row in szerkesztett_df.iterrows():
+                db = float(row["Összes db"] or 0)
+                beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
+                suly = float(row["Súlyozás"] or 0)
+                szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
+                vegso_beker = beker_br + szall_egyseg
+                fix_ar = float(row["Fix eladási ár"] or 0)
+                eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
+                beker_br_l.append(beker_br)
+                szall_l.append(szall_egyseg)
+                vegso_l.append(vegso_beker)
+                elad_l.append(eladasi)
+                haszon_l.append(round((eladasi - vegso_beker) * db))
+
+            szerkesztett_df["Bruttó ár (Ft)"] = beker_br_l
+            szerkesztett_df["Szállítás/db (Ft)"] = szall_l
+            szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
+            szerkesztett_df["Eladási ár (Ft)"] = elad_l
+            szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
+
+            mentendo_oszlopok = [
+                "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
+                "Cserép", "Hossz", "Alapár", "EUR szorzó", "ÁFA szorzó",
+                "Súlyozás", "Haszon szorzó", "Fix eladási ár"
+            ]
+            uj_tetelek = szerkesztett_df[mentendo_oszlopok].to_dict("records")
+            if uj_tetelek != st.session_state["tetelek"]:
+                st.session_state["tetelek"] = uj_tetelek
+                st.rerun(scope="fragment")
+
+            # Metrikák, Excel letöltés és Viber blokk is a fragmenten belül marad
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
+            m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
+            m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
+
+            with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
+                korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
+                if korabbi_xlsx:
+                    try:
+                        st.session_state["korabbi_kategoria_df"] = pd.read_excel(korabbi_xlsx, sheet_name="Kategoria_Osszesito")
+                        st.success("Korábbi havi összesítő betöltve!")
+                    except Exception as e:
+                        st.error(f"Hiba: {e}")
+
+            akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
+                Beszerzett_db=("Összes db", "sum"),
+                Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
+                Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
+            )
+            if st.session_state["korabbi_kategoria_df"] is not None:
+                k_df = st.session_state["korabbi_kategoria_df"].copy()
+                if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
+                    k_df = k_df[k_df["Kategória"] != "Összesen:"]
+                    akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
+
+            excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
+            ma_budapest = datetime.now(ZoneInfo("Europe/Budapest"))
+            ma_str = ma_budapest.strftime("%Y_%m_%d")
+            akt_honap = ma_budapest.strftime("%Y-%m")
+
+            bc1, bc2 = st.columns(2)
+            with bc1:
+                st.download_button(
+                    "📥 Kész Excel Letöltése (.xlsx)",
+                    data=excel_bytes,
+                    file_name=f"virag_kalkulacio_{ma_str}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    use_container_width=True
+                )
+            with bc2:
+                if st.button(f"☁️ Hozzáadás a havi készlethez ({akt_honap})", use_container_width=True):
+                    from ful_keszlet import keszlet_felho_betoltes, keszlet_felho_mentes
+                    keszlet_felho_betoltes(akt_honap)
+                    uj_besz = szerkesztett_df.groupby("Kategória", as_index=False)["Összes db"].sum().rename(columns={"Összes db": "Beszerzett_db"})
+                    if st.session_state["keszlet_beszerzes_df"] is not None:
+                        uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
+                    st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
+                    keszlet_felho_mentes(akt_honap)
+                    st.success(f"✅ Sikeresen hozzáadva a(z) {akt_honap} havi készlethez!")
+
+            megjelenit_viber_blokk(szerkesztett_df)
+
+        megjelenit_szerkesztheto_tablazat()
+
     else:
         st.info("👆 Tölts fel egy külföldi Excel számlát, egy korábban kiszámolt Excel fájlt (virag_kalkulacio_...xlsx) a Viber árlista újraküldéséhez, vagy fotózz be egy számlát a kezdéshez!")
 
