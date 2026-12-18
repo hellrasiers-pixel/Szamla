@@ -99,6 +99,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             if not szkt_s.empty and szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0)) > 0:
                                 uj_szkt = int(round(szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0))))
                                 st.session_state["szkt_ft"] = st.session_state.get("szkt_ft", 0) + uj_szkt
+                                st.session_state["mentett_szkt_betoltve"] = True
 
                         st.session_state["feldolgozott_fajlok"].add(fajl_id)
                         uj_beolvasva = True
@@ -256,6 +257,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 st.warning("⚠️ Nem volt 'Transport' sor! Írd be balra euróban (pl. 100), és átszámolom.")
 
         with c3:
+            mar_tartalmazza = st.session_state.get("mentett_szkt_betoltve", False)
             auto_banki = int(round(utalt_osszeg_ft * (banki_dij_szazalek / 100.0)))
             banki_dij_ft = st.number_input(
                 f"Banki átutalási díj ({banki_dij_szazalek:.2f}%, Ft):",
@@ -264,6 +266,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 step=100,
                 key=f"banki_dij_ft_{auto_banki}"
             )
+            mar_tartalmazza = st.session_state.get("mentett_szkt_betoltve", False)
             auto_havi_fix = int(round(brutto_aru_ertek_ft * (havi_fix_szazalek / 100.0)))
             havi_fix_ft = st.number_input(
                 f"Havi fix költség átalány ({havi_fix_szazalek:.2f}%, Ft):",
@@ -272,6 +275,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 step=100,
                 key=f"havi_fix_ft_{auto_havi_fix}"
             )
+            if mar_tartalmazza:
+                st.caption("ℹ️ Mentett Excel visszatöltve: a banki és havi fix díj alapból 0 Ft, mert az SZKT már tartalmazza.")
     
         teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
 
