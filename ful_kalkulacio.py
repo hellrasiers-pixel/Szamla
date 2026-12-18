@@ -175,7 +175,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             for t in adatok:
 
     
-            teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
+        teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
 
 
         st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
