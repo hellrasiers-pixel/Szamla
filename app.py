@@ -178,6 +178,19 @@ with st.sidebar:
     if "ron_arfolyam_input" not in st.session_state:
         st.session_state["ron_arfolyam_input"] = biztos_ron
     ron_arfolyam = st.number_input("1 RON (LEI) hány Ft? (HUF/RON):", min_value=10.0, max_value=200.0, step=0.01, key="ron_arfolyam_input")
+    st.divider()
+    st.subheader("🏦 Banki & Havi Költség Sablon")
+    banki_dij_szazalek = st.number_input(
+        "Banki utalási díj + illeték (%):",
+        min_value=0.0, max_value=10.0, value=0.60, step=0.05,
+        key="banki_dij_szazalek_input"
+    )
+    havi_fix_szazalek = st.number_input(
+        "Havi fix beszállítói költség (%):",
+        min_value=0.0, max_value=20.0, value=1.50, step=0.10,
+        key="havi_fix_szazalek_input"
+    )
+
 
     szotar_oldalsav_ui()
 
@@ -191,7 +204,7 @@ aktiv_ful = st.radio(
 st.divider()
 
 if aktiv_ful == "📦 Napi Kalkuláció & Viber":
-    megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal)
+    megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek, havi_fix_szazalek)
 elif aktiv_ful == "📊 Készlet & Eladás Összevetés":
     megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal, tabla_beolvasas_biztosan)
 elif aktiv_ful == "🧾 Bejövő Számla Ellenőrző":
