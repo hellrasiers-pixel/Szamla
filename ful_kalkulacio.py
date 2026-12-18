@@ -219,18 +219,51 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
 
 
         st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
-        df_tetelek = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
-        szerkesztett_df = st.data_editor(df_tetelek, use_container_width=True, num_rows="dynamic", key=f"tetelek_editor_{aktiv_eur}")
+        df_alap = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
+        df_alap["Összes db"] = df_alap["Egység (Box)"].fillna(1) * df_alap["Db / Egység"].fillna(1)
+
+        # Előzetes árkalkuláció a megjelenítéshez
+        suly_osszeg = (df_alap["Összes db"] * df_alap["Súlyozás"]).sum()
+        beker_br_l, szall_l, vegso_l, elad_l, haszon_l = list(), list(), list(), list(), list()
+        for _, row in df_alap.iterrows():
+            db = float(row["Összes db"] or 0)
+            beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
+            suly = float(row["Súlyozás"] or 0)
+            szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
+            vegso_beker = beker_br + szall_egyseg
+            fix_ar = float(row["Fix eladási ár"] or 0)
+            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
+            beker_br_l.append(beker_br)
+            szall_l.append(szall_egyseg)
+            vegso_l.append(vegso_beker)
+            elad_l.append(eladasi)
+            haszon_l.append(round((eladasi - vegso_beker) * db))
+
+        df_alap["Bruttó ár (Ft)"] = beker_br_l
+        df_alap["Szállítás/db (Ft)"] = szall_l
+        df_alap["Bekerülési ár (Ft)"] = vegso_l
+        df_alap["Eladási ár (Ft)"] = elad_l
+        df_alap["Össz. haszon (Ft)"] = haszon_l
+
+        lathato_oszlopok = [
+            "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
+            "Bekerülési ár (Ft)", "Haszon szorzó", "Fix eladási ár", "Eladási ár (Ft)", "Össz. haszon (Ft)"
+        ]
+        csak_olvashato = ["Összes db", "Bekerülési ár (Ft)", "Eladási ár (Ft)", "Össz. haszon (Ft)"]
+
+        szerkesztett_df = st.data_editor(
+            df_alap,
+            column_order=lathato_oszlopok,
+            disabled=csak_olvashato,
+            use_container_width=True,
+            num_rows="dynamic",
+            key=f"tetelek_editor_{aktiv_eur}_{teljes_szkt}"
+        )
+
+        # Ha szerkesztettél valamit (darabszám, szorzó, fix ár), újraszámoljuk az értékeket
         szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"].fillna(1) * szerkesztett_df["Db / Egység"].fillna(1)
-        st.session_state["tetelek"] = szerkesztett_df.to_dict("records")
-
-        suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"]).sum()
-        beker_br_l = list()
-        szall_l = list()
-        vegso_l = list()
-        elad_l = list()
-        haszon_l = list()
-
+        suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"].fillna(0)).sum()
+        beker_br_l, szall_l, vegso_l, elad_l, haszon_l = list(), list(), list(), list(), list()
         for _, row in szerkesztett_df.iterrows():
             db = float(row["Összes db"] or 0)
             beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
@@ -250,6 +283,14 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
         szerkesztett_df["Eladási ár (Ft)"] = elad_l
         szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
+
+        mentendo_oszlopok = [
+            "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
+            "Cserép", "Hossz", "Alapár", "EUR szorzó", "ÁFA szorzó",
+            "Súlyozás", "Haszon szorzó", "Fix eladási ár"
+        ]
+        st.session_state["tetelek"] = szerkesztett_df[mentendo_oszlopok].to_dict("records")
+
 
         m1, m2, m3 = st.columns(3)
         m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
