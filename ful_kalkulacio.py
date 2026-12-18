@@ -14,7 +14,7 @@ def tisztit_termeknev(nev):
     if not nev:
         return ""
     s = str(nev).strip()
-    s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
+    s = re.sub(r"06[,.]?0[1-4](?:[,.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
     return " ".join(s.split()).strip(" -:/;,")
 
 def uj_lista_inditasa():
@@ -23,7 +23,6 @@ def uj_lista_inditasa():
     st.session_state["transport_eur_osszeg"] = 0.0
     st.session_state["szkt_ft"] = 0
     st.session_state["mentett_szkt_betoltve"] = False
-
     st.session_state["hianyzik_transport"] = False
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
@@ -91,7 +90,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa or 1.0,
                                 "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
                                 "Fix eladási ár": eladasi_mentett,
-                                "Mar_kiszamolt": True
+                                "Mar_kiszamolt": True,
+                                "Számlaszám": str(row.get("Számlaszám", "")).strip() if pd.notna(row.get("Számlaszám")) else ""
                             })
                             hozzaadott_db += 1
 
@@ -147,7 +147,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "Hossz": szamra_konvertal(df_raw.iloc[i, idx_len]) if idx_len is not None else 0,
                             "Alapár": price, "EUR szorzó": eur_arfolyam, "ÁFA szorzó": 1.27,
                             "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0,
-                            "Mar_kiszamolt": False
+                            "Mar_kiszamolt": False,
+                            "Számlaszám": ""
                         })
                         hozzaadott_db += 1
                     st.session_state["feldolgozott_fajlok"].add(fajl_id)
@@ -166,10 +167,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     st.session_state["hianyzik_transport"] = True
                 st.toast(f"✅ {hozzaadott_db} tétel sikeresen hozzáadva a listához!")
                 st.rerun()
-
-
-
-
 
     with tab_foto:
         kepek = st.file_uploader(
@@ -216,7 +213,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                     "Súlyozás": nyers_ar if eur_e else 0.0,
                                     "Haszon szorzó": 1.30,
                                     "Fix eladási ár": 0,
-                                    "Mar_kiszamolt": False
+                                    "Mar_kiszamolt": False,
+                                    "Számlaszám": str(t.get("szamlaszam", "")).strip()
                                 })
                             for kep in uj_kepek:
                                 st.session_state["feldolgozott_fajlok"].add(f"img_{kep.name}_{kep.size}")
@@ -255,7 +253,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             for t in uj_tetelek
         )
 
-
         with c2:
             alap_szkt = int(round(osszes_tr_eur * aktiv_eur)) if osszes_tr_eur > 0 else st.session_state.get("szkt_ft", 0)
             szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=100, key=f"szkt_ft_uj_{osszes_tr_eur}_{aktiv_eur}")
@@ -279,13 +276,11 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 step=100,
                 key=f"havi_fix_ft_{auto_havi_fix}"
             )
-                
-        teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
 
+        teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
 
         st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
 
-        # Csak akkor építjük újra a táblázat alapját, ha új fájl jött, vagy megnyomtad a frissítés gombot
         editor_kulcs = f"tetelek_editor_{len(st.session_state['tetelek'])}_{aktiv_eur}_{teljes_szkt}"
         if "editor_alap_df" not in st.session_state or st.session_state.get("editor_alap_kulcs") != editor_kulcs:
             df_uj = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
@@ -309,7 +304,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             df_uj["Bruttó ár (Ft)"] = beker_br_l
             df_uj["Szállítás/db (Ft)"] = szall_l
             df_uj["Bekerülési ár (Ft)"] = vegso_l
-            df_uj["Eladási ár (Ft)"] = elad_l
+            df_uj["Eladási ár (Ft)"] = eladasi
             df_uj["Össz. haszon (Ft)"] = haszon_l
             st.session_state["editor_alap_df"] = df_uj
             st.session_state["editor_alap_kulcs"] = editor_kulcs
@@ -329,7 +324,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             key=editor_kulcs
         )
 
-        # Az alatta lévő összesítő, Excel és Viber mindig a friss beírt adatokból számol
         szerkesztett_df = szerkesztett_df[
             szerkesztett_df["Terméknév"].notna() & (szerkesztett_df["Terméknév"].astype(str).str.strip() != "")
         ].reset_index(drop=True)
@@ -359,11 +353,10 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             elad_l.append(eladasi)
             haszon_l.append(round((eladasi - vegso_beker) * db))
 
-
         szerkesztett_df["Bruttó ár (Ft)"] = beker_br_l
         szerkesztett_df["Szállítás/db (Ft)"] = szall_l
         szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
-        szerkesztett_df["Eladási ár (Ft)"] = elad_l
+        szerkesztett_df["Eladási ár (Ft)"] = eladasi
         szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
         szerkesztett_df["Mar_kiszamolt"] = szerkesztett_df.get("Mar_kiszamolt", pd.Series(False, index=szerkesztett_df.index)).fillna(False)
         szerkesztett_df["Számlaszám"] = szerkesztett_df.get("Számlaszám", pd.Series("", index=szerkesztett_df.index)).fillna("")
@@ -371,7 +364,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         mentendo_oszlopok = [
             "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
             "Cserép", "Hossz", "Alapár", "EUR szorzó", "ÁFA szorzó",
-            "Súlyozás", "Haszon szorzó", "Fix eladási ár", "Mar_kiszamolt"
+            "Súlyozás", "Haszon szorzó", "Fix eladási ár", "Mar_kiszamolt", "Számlaszám"
         ]
         st.session_state["tetelek"] = szerkesztett_df[mentendo_oszlopok].to_dict("records")
 
@@ -412,7 +405,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa,
                             "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
                             "Fix eladási ár": eladasi_mentett,
-                            "Mar_kiszamolt": True
+                            "Mar_kiszamolt": True,
+                            "Számlaszám": str(row.get("Számlaszám", "")).strip() if pd.notna(row.get("Számlaszám")) else ""
                         })
                         hozzaadva += 1
 
@@ -431,21 +425,21 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                         st.warning("Nem találtam beolvasható terméksort ebben az Excel fájlban.")
                 except Exception as e:
                     st.error(f"Hiba a hozzáfűzéskor: {e}")
-            akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
+
+        akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
             Beszerzett_db=("Összes db", "sum"),
             Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
             Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
-            )
-            if st.session_state["korabbi_kategoria_df"] is not None:
-                k_df = st.session_state["korabbi_kategoria_df"].copy()
-                if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
-                    k_df = k_df[k_df["Kategória"] != "Összesen:"]
-                    akt_kat = (
-                        pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat])
-                        .groupby("Kategória", as_index=False)
-                        .sum()
-                    )
-
+        )
+        if st.session_state["korabbi_kategoria_df"] is not None:
+            k_df = st.session_state["korabbi_kategoria_df"].copy()
+            if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
+                k_df = k_df[k_df["Kategória"] != "Összesen:"]
+                akt_kat = (
+                    pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat])
+                    .groupby("Kategória", as_index=False)
+                    .sum()
+                )
 
         excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
         ma_budapest = datetime.now(ZoneInfo("Europe/Budapest"))
@@ -471,10 +465,17 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
                 st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
                 keszlet_felho_mentes(akt_honap)
+
+                szamlaszamok = {str(s).strip() for s in szerkesztett_df.get("Számlaszám", []) if pd.notna(s) and str(s).strip()}
+                if szamlaszamok:
+                    from kategoria_seged import github_pipalt_mentes
+                    for sz in szamlaszamok:
+                        st.session_state["pipalt_szamlak"][sz] = True
+                    github_pipalt_mentes(st.session_state["pipalt_szamlak"])
+                    st.toast(f"☑️ {len(szamlaszamok)} db számla automatikusan kipipálva az Ellenőrzőben!")
+
                 st.success(f"✅ Sikeresen hozzáadva a(z) {akt_honap} havi készlethez!")
 
         megjelenit_viber_blokk(szerkesztett_df)
     else:
         st.info("👆 Tölts fel egy külföldi Excel számlát, egy korábban kiszámolt Excel fájlt (virag_kalkulacio_...xlsx) a Viber árlista újraküldéséhez, vagy fotózz be egy számlát a kezdéshez!")
-
-
