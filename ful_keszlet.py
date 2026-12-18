@@ -116,27 +116,38 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
                             st.error(f"⚠️ A(z) **{bf.name}** fájl nem tételes lista (hiányzik a 'Tétel' vagy 'Mennyiség' oszlop)!")
                         else:
                             szamlaszam_col = next((c for c in df_t.columns if "számlaszám" in c.lower() or "szamlaszam" in c.lower()), None)
-                            pipalt_db = 0
+                            uj_pipalt_szamlak = set()
+                            kihagyott_szamlak = set()
                             df_t = df_t[df_t["Tétel"].notna()]
+
                             for _, r in df_t.iterrows():
                                 tetel_nev = str(r["Tétel"]).strip()
                                 if "összesen" in tetel_nev.lower() or not tetel_nev:
                                     continue
 
-                                # Ha van számlaszám oszlop, automatikusan kipipáljuk az ellenőrzőben
                                 if szamlaszam_col and pd.notna(r[szamlaszam_col]):
                                     szam = str(r[szamlaszam_col]).strip()
-                                    if szam and not st.session_state["pipalt_szamlak"].get(szam, False):
-                                        st.session_state["pipalt_szamlak"][szam] = True
-                                        pipalt_db += 1
+                                    if szam:
+                                        if st.session_state["pipalt_szamlak"].get(szam, False) and szam not in uj_pipalt_szamlak:
+                                            kihagyott_szamlak.add(szam)
+                                            continue
+                                        uj_pipalt_szamlak.add(szam)
 
                                 db = int(round(szamra_konvertal(r["Mennyiség"])))
                                 besz_lista.append({
                                     "Kategória": kategoria_felismeres(tetel_nev),
                                     "Beszerzett_db": db
                                 })
-                            if pipalt_db > 0:
-                                st.toast(f"☑️ {pipalt_db} db számla automatikusan kipipálva az Ellenőrzőben!") 
+
+                            if uj_pipalt_szamlak:
+                                from kategoria_seged import github_pipalt_mentes
+                                for sz in uj_pipalt_szamlak:
+                                    st.session_state["pipalt_szamlak"][sz] = True
+                                github_pipalt_mentes(st.session_state["pipalt_szamlak"])
+                                st.toast(f"☑️ {len(uj_pipalt_szamlak)} db számla kipipálva és elmentve a felhőbe!")
+
+                            if kihagyott_szamlak:
+                                st.info(f"ℹ️ {len(kihagyott_szamlak)} db már korábban feldolgozott (kipipált) számlát átugrottam a duplázás elkerülése miatt.")
                                 
                     except Exception as e:
                         st.error(f"Hiba a(z) {bf.name} beolvasásakor: {e}")
