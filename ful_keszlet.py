@@ -115,15 +115,29 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
                         if "Tétel" not in df_t.columns or "Mennyiség" not in df_t.columns:
                             st.error(f"⚠️ A(z) **{bf.name}** fájl nem tételes lista (hiányzik a 'Tétel' vagy 'Mennyiség' oszlop)!")
                         else:
+                            szamlaszam_col = next((c for c in df_t.columns if "számlaszám" in c.lower() or "szamlaszam" in c.lower()), None)
+                            pipalt_db = 0
                             df_t = df_t[df_t["Tétel"].notna()]
                             for _, r in df_t.iterrows():
                                 tetel_nev = str(r["Tétel"]).strip()
                                 if "összesen" in tetel_nev.lower() or not tetel_nev:
                                     continue
+
+                                # Ha van számlaszám oszlop, automatikusan kipipáljuk az ellenőrzőben
+                                if szamlaszam_col and pd.notna(r[szamlaszam_col]):
+                                    szam = str(r[szamlaszam_col]).strip()
+                                    if szam and not st.session_state["pipalt_szamlak"].get(szam, False):
+                                        st.session_state["pipalt_szamlak"][szam] = True
+                                        pipalt_db += 1
+
                                 db = int(round(szamra_konvertal(r["Mennyiség"])))
                                 besz_lista.append({
                                     "Kategória": kategoria_felismeres(tetel_nev),
                                     "Beszerzett_db": db
+                                })
+                            if pipalt_db > 0:
+                                st.toast(f"☑️ {pipalt_db} db számla automatikusan kipipálva az Ellenőrzőben!")
+
                                 })
                     except Exception as e:
                         st.error(f"Hiba a(z) {bf.name} beolvasásakor: {e}")
