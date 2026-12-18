@@ -136,9 +136,8 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
                                     "Beszerzett_db": db
                                 })
                             if pipalt_db > 0:
-                                st.toast(f"☑️ {pipalt_db} db számla automatikusan kipipálva az Ellenőrzőben!")
-
-                                })
+                                st.toast(f"☑️ {pipalt_db} db számla automatikusan kipipálva az Ellenőrzőben!") 
+                                
                     except Exception as e:
                         st.error(f"Hiba a(z) {bf.name} beolvasásakor: {e}")
 
