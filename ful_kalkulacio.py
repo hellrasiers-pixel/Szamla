@@ -223,9 +223,11 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
         with c1:
-            if "fo_eur_input" not in st.session_state:
+            if st.session_state.get("utolso_oldalsav_eur") != float(eur_arfolyam):
                 st.session_state["fo_eur_input"] = float(eur_arfolyam)
+                st.session_state["utolso_oldalsav_eur"] = float(eur_arfolyam)
             aktiv_eur = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, step=0.5, key="fo_eur_input")
+
             extra_transport_eur = st.number_input("Kézi szállítás hozzáadása (EUR):", min_value=0.0, value=0.0, step=10.0, key="extra_tr_eur")
             osszes_tr_eur = st.session_state.get("transport_eur_osszeg", 0.0) + extra_transport_eur
             if osszes_tr_eur > 0:
