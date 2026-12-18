@@ -109,6 +109,16 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
                                         "Kategória": kategoria_felismeres(str(r["Kategória"]).strip()),
                                         "Beszerzett_db": int(szamra_konvertal(r["Beszerzett_db"]))
                                     })
+                                if "Kalkulacio" in xl.sheet_names:
+                                    df_kalk_lap = xl.parse("Kalkulacio")
+                                    if "Számlaszám" in df_kalk_lap.columns:
+                                        talalt_szamok = {str(s).strip() for s in df_kalk_lap["Számlaszám"].dropna() if str(s).strip()}
+                                        if talalt_szamok:
+                                            from kategoria_seged import github_pipalt_mentes
+                                            for sz in talalt_szamok:
+                                                st.session_state["pipalt_szamlak"][sz] = True
+                                            github_pipalt_mentes(st.session_state["pipalt_szamlak"])
+                                            st.toast(f"☑️ {len(talalt_szamok)} db számla kipipálva az Ellenőrzőben!")
                                 continue
 
                         df_t = tabla_beolvasas_biztosan(bf)
@@ -148,7 +158,6 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
 
                             if kihagyott_szamlak:
                                 st.info(f"ℹ️ {len(kihagyott_szamlak)} db már korábban feldolgozott (kipipált) számlát átugrottam a duplázás elkerülése miatt.")
-                                
                     except Exception as e:
                         st.error(f"Hiba a(z) {bf.name} beolvasásakor: {e}")
 
@@ -275,5 +284,3 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
         )
     else:
         st.info(f"ℹ️ A(z) **{valasztott_honap}** hónaphoz még nincs mentett készletadat a felhőben. Tölts fel egy beszerzési vagy eladási fájlt a kezdéshez!")
-
-    
