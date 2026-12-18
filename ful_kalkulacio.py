@@ -85,7 +85,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             })
                         szkt_s = df_m[df_m["Box"].astype(str).str.strip() == "SZKT"]
                         if not szkt_s.empty and szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0)) > 0:
-                            st.session_state["szkt_ft"] = int(round(szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0))))
+                            uj_szkt = int(round(szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0))))
+                            st.session_state["szkt_ft"] = st.session_state.get("szkt_ft", 0) + uj_szkt
                         st.session_state["feldolgozott_fajlok"].add(fajl_id)
                         uj_beolvasva = True
                         continue
@@ -139,13 +140,15 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 except Exception as e:
                     st.error(f"Hiba a(z) {f.name} fájl beolvasásakor: {e}")
 
-            if uj_beolvasva:
-                if st.session_state["transport_eur_osszeg"] > 0:
-                    st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
-                    st.session_state["hianyzik_transport"] = False
-                else:
-                    st.session_state["hianyzik_transport"] = True
-                st.rerun()
+        if uj_beolvasva:
+             st.session_state.pop("editor_alap_df", None)
+             if st.session_state["transport_eur_osszeg"] > 0:
+                 st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
+                 st.session_state["hianyzik_transport"] = False
+             elif st.session_state.get("szkt_ft", 0) == 0:
+                 st.session_state["hianyzik_transport"] = True
+             st.rerun()
+
 
     with tab_foto:
         kepek = st.file_uploader(
