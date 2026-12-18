@@ -271,7 +271,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 step=100,
                 key=f"banki_dij_ft_{auto_banki}"
             )
-            auto_havi_fix = 0 if mar_tartalmazza else int(round(brutto_aru_ertek_ft * (havi_fix_szazalek / 100.0)))
+            auto_havi_fix = int(round(brutto_aru_ertek_ft * (havi_fix_szazalek / 100.0)))
             havi_fix_ft = st.number_input(
                 f"Havi fix költség átalány ({havi_fix_szazalek:.2f}%, Ft):",
                 min_value=0,
