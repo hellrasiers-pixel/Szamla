@@ -93,7 +93,7 @@ def leker_cib_arfolyamok():
     ma = datetime.now()
     kezdet = (ma - timedelta(days=14)).strftime("%Y%m%d")
     veg = ma.strftime("%Y%m%d")
-    alap_url = "https://cib.hu"
+    alap_url = "https://www.cib.hu/exportExchangeRatesArchive/"
     fejlecek = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept": "application/xml,text/xml,*/*;q=0.8"
@@ -119,7 +119,7 @@ def leker_cib_arfolyamok():
 
     # Tartalék: EKB hivatalos napi árfolyam + 3,1% CIB devizafelár (és RON árfolyam)
     try:
-        ekb_url = "https://europa.eu"
+        ekb_url = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
         req_ekb = urllib.request.Request(ekb_url, headers=fejlecek)
         with urllib.request.urlopen(req_ekb, timeout=6) as resp:
             ekb_xml = ET.fromstring(resp.read())
