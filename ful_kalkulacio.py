@@ -371,20 +371,52 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
         m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
 
-        with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
-            korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
-            if korabbi_xlsx:
+        with st.expander("➕ Korábbi kiszámolt Excel hozzáfűzése (táblázathoz és összesítőhöz)"):
+            korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key=f"korabbi_kat_up_{st.session_state.get('korabbi_up_key', 0)}")
+            if korabbi_xlsx and st.button("📥 Korábbi Excel sorainak hozzáadása a listához", use_container_width=True):
                 try:
-                    st.session_state["korabbi_kategoria_df"] = pd.read_excel(korabbi_xlsx, sheet_name="Kategoria_Osszesito")
-                    st.success("Korábbi havi összesítő betöltve!")
-                except Exception as e:
-                    st.error(f"Hiba: {e}")
+                    xl_k = pd.ExcelFile(korabbi_xlsx)
+                    lap_nev = "Kalkulacio" if "Kalkulacio" in xl_k.sheet_names else xl_k.sheet_names[0]
+                    df_m = xl_k.parse(lap_nev)
+                    hozzaadva = 0
+                    for _, row in df_m.iterrows():
+                        nev = tisztit_termeknev(row.get("Terméknév", ""))
+                        if not nev or nev.lower() == "nan":
+                            continue
+                        box = int(round(szamra_konvertal(row.get("Box", row.get("Egység (Box)", 1))))) or 1
+                        db_b = int(round(szamra_konvertal(row.get("Db/Box", row.get("Db / Egység", 1))))) or 1
+                        alap = szamra_konvertal(row.get("Alapár", 0))
+                        kat = str(row.get("Kategória", "")).strip() if pd.notna(row.get("Kategória")) and str(row.get("Kategória")).strip() else kategoria_felismeres(nev)
+                        mentett_eur = szamra_konvertal(row.get("EUR szorzó", 0))
+                        alk_eur = aktiv_eur if (mentett_eur > 1.0 or (mentett_eur == 0 and 0 < alap < 100)) else 1.0
+                        alk_afa = szamra_konvertal(row.get("ÁFA szorzó", 1.27)) or 1.0
+                        eladasi_mentett = int(round(szamra_konvertal(row.get("Eladási ár (+30%)", row.get("Eladási ár (Ft)", 0)))))
 
-        akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
-            Beszerzett_db=("Összes db", "sum"),
-            Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
-            Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
-        )
+                        st.session_state["tetelek"].append({
+                            "Terméknév": nev, "Kategória": kat, "Egység (Box)": box, "Db / Egység": db_b,
+                            "Összes db": box * db_b, "Cserép": str(row.get("Cserép", "")).strip() if pd.notna(row.get("Cserép")) else "",
+                            "Hossz": szamra_konvertal(row.get("Hossz", 0)), "Alapár": alap,
+                            "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa,
+                            "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
+                            "Fix eladási ár": eladasi_mentett
+                        })
+                        hozzaadva += 1
+
+                    if "Box" in df_m.columns:
+                        szkt_s = df_m[df_m["Box"].astype(str).str.strip() == "SZKT"]
+                        if not szkt_s.empty and szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0)) > 0:
+                            uj_szkt = int(round(szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0))))
+                            st.session_state["szkt_ft"] = st.session_state.get("szkt_ft", 0) + uj_szkt
+
+                    if hozzaadva > 0:
+                        st.session_state.pop("editor_alap_df", None)
+                        st.session_state.pop("editor_alap_kulcs", None)
+                        st.session_state["korabbi_up_key"] = st.session_state.get("korabbi_up_key", 0) + 1
+                        st.rerun()
+                    else:
+                        st.warning("Nem találtam beolvasható terméksort ebben az Excel fájlban.")
+                except Exception as e:
+                    st.error(f"Hiba a hozzáfűzéskor: {e}")
         if st.session_state["korabbi_kategoria_df"] is not None:
             k_df = st.session_state["korabbi_kategoria_df"].copy()
             if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
