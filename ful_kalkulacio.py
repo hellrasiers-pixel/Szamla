@@ -263,7 +263,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 st.warning("⚠️ Nem volt 'Transport' sor! Írd be balra euróban (pl. 100), és átszámolom.")
 
         with c3:
-            auto_banki = 0 if mar_tartalmazza else int(round(utalt_osszeg_ft * (banki_dij_szazalek / 100.0)))
+            auto_banki = int(round(utalt_osszeg_ft * (banki_dij_szazalek / 100.0)))
             banki_dij_ft = st.number_input(
                 f"Banki átutalási díj ({banki_dij_szazalek:.2f}%, Ft):",
                 min_value=0,
