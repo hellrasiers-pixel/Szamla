@@ -204,21 +204,19 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         c1, c2, c3 = st.columns(3)
         with c1:
             aktiv_eur = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, value=float(eur_arfolyam), step=0.5, key="fo_eur_input")
-            if st.session_state.get("transport_eur_osszeg", 0) > 0:
-                st.caption(f"Transport: **{st.session_state['transport_eur_osszeg']:.2f} EUR**")
+            extra_transport_eur = st.number_input("Kézi szállítás hozzáadása (EUR):", min_value=0.0, value=0.0, step=10.0, key="extra_tr_eur")
+            osszes_tr_eur = st.session_state.get("transport_eur_osszeg", 0.0) + extra_transport_eur
+            if osszes_tr_eur > 0:
+                st.caption(f"Összes Transport: **{osszes_tr_eur:.2f} EUR**")
         with c2:
-            alap_szkt = int(round(st.session_state["transport_eur_osszeg"] * aktiv_eur)) if st.session_state.get("transport_eur_osszeg", 0) > 0 else st.session_state.get("szkt_ft", 0)
-            szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=100, key="szkt_ft_uj")
-            if st.session_state.get("hianyzik_transport") and szkt_ft == 0:
-                st.warning("⚠️ A betöltött Excelben nem volt 'Transport' sor! Ha volt fuvardíj, írd be ide kézzel.")
-
+            alap_szkt = int(round(osszes_tr_eur * aktiv_eur)) if osszes_tr_eur > 0 else st.session_state.get("szkt_ft", 0)
+            szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=100, key=f"szkt_ft_uj_{osszes_tr_eur}_{aktiv_eur}")
+            if st.session_state.get("hianyzik_transport", False) and szkt_ft == 0:
+                st.warning("⚠️ Nem volt 'Transport' sor! Írd be balra euróban (pl. 100), és átszámolom.")
         with c3:
-            banki_dij_ft = st.number_input("Banki átutalási díj (Ft):", min_value=0, step=500, key="banki_dij_ft")
+            banki_dij_ft = st.number_input("Banki átutalási díj (Ft):", min_value=0, step=100, key="banki_dij_ft")
         teljes_szkt = szkt_ft + banki_dij_ft
 
-        for t in st.session_state["tetelek"]:
-            if float(t.get("EUR szorzó", 1.0)) > 1.0:
-                t["EUR szorzó"] = aktiv_eur
 
         st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
         df_tetelek = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
