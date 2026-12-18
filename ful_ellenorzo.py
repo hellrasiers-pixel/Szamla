@@ -111,6 +111,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         st.divider()
         df_b_ell = st.session_state["ellenorzo_bejovo_df"]
         noveny_df = df_b_ell[df_b_ell["Típus"] == "Növény beszállító"].copy()
+        noveny_df["Feldolgozva"] = noveny_df["Számlaszám"].map(lambda s: st.session_state["pipalt_szamlak"].get(s, False))
         rezsi_df = df_b_ell[df_b_ell["Típus"] != "Növény beszállító"].copy()
 
         em1, em2, em3 = st.columns(3)
