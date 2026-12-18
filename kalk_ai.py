@@ -47,12 +47,14 @@ def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
     Nyerd ki belőlük az ÖSSZES növény- vagy terméktételt az összes képről egyetlen listába.
     Szabályok:
     1. Ha a számlán százalékos kedvezmény van feltüntetve (pl. 15% kedvezmény vagy /1,1), már a kedvezménnyel csökkentett egységárat add meg!
-    2. Ha a számla nettó árakat tartalmaz (pl. magyar ÁFÁ-s számla), az afa_szorzo legyen 1.27, ha már bruttó végár vagy kézzel írott lista, akkor 1.0.
-    3. A szállítási / fuvardíj sorokat hagyd ki (vagy ne termékként vedd fel).
-    4. A vámtarifaszámokat (pl. 06,02, 06.02, 0602, 0603...) hagyd ki a terméknévből!
+    2. Állapítsd meg a pénznemet: ha a számla euróban (EUR / €) van kiállítva, a "penznem" legyen "EUR", egyébként "HUF".
+    3. Ha a számla nettó árakat tartalmaz (pl. magyar ÁFÁ-s számla vagy külföldi nettó számla), az afa_szorzo legyen 1.27, ha már bruttó végár vagy kézzel írott lista, akkor 1.0.
+    4. A szállítási / fuvardíj sorokat hagyd ki (vagy ne termékként vedd fel).
+    5. A vámtarifaszámokat (pl. 06,02, 06.02, 0602, 0603...) hagyd ki a terméknévből!
     Válaszolj KIZÁRÓLAG egy érvényes JSON tömbbel (lista), ilyen mezőkkel minden tételhez:
-    [{"termeknev": "Növény pontos neve", "mennyiseg": 10, "egysegar_ft": 1500.0, "afa_szorzo": 1.27}]
+    [{"termeknev": "Növény pontos neve", "mennyiseg": 10, "egysegar": 1500.0, "penznem": "HUF", "afa_szorzo": 1.27}]
     """
+
     parts = [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode("utf-8")}} for b in img_bytes_lista]
     parts.append({"text": prompt})
     payload_bytes = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}}).encode("utf-8")
