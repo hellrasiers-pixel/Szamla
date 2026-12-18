@@ -22,24 +22,7 @@ def kerekitett_nyitasi_ido():
 
 @st.cache_data(ttl=3600)
 def elerheto_gemini_modellek(api_kulcs):
-    alap_lista = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.0-flash-lite"]
-    try:
-        req = urllib.request.Request(API_ALAP, headers={"User-Agent": "Mozilla/5.0", "x-goog-api-key": api_kulcs.strip()})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        talalt = [
-            m.get("name", "").replace("models/", "")
-            for m in data.get("models", [])
-            if "generateContent" in m.get("supportedGenerationMethods", [])
-            and "flash" in m.get("name", "").lower()
-            and "audio" not in m.get("name", "").lower()
-            and "image" not in m.get("name", "").lower()
-        ]
-        if talalt:
-            return sorted(talalt, key=lambda x: (0 if "2.5-flash" in x else (1 if "2.0-flash" in x else 2), len(x)))
-    except Exception:
-        pass
-    return alap_lista
+    return ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
 
 def _feldolgoz_csomag(csomag_bytes, kulcs, modellek, prompt):
     parts = [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode("utf-8")}} for b in csomag_bytes]
@@ -54,25 +37,21 @@ def _feldolgoz_csomag(csomag_bytes, kulcs, modellek, prompt):
         payload_bytes = json.dumps({"contents": [{"parts": parts}], "generationConfig": gen_config}).encode("utf-8")
         api_url = f"{API_ALAP}/{modell}:generateContent"
 
-        for _ in range(2):
-            try:
-                req = urllib.request.Request(api_url, data=payload_bytes, headers={"Content-Type": "application/json", "x-goog-api-key": kulcs})
-                with urllib.request.urlopen(req, timeout=35) as resp:
-                    res_json = json.loads(resp.read().decode("utf-8"))
-                    nyers = res_json["candidates"][0]["content"]["parts"][0]["text"]
-                    tiszta = re.sub(r"^```json\s*|\s*```$", "", nyers.strip())
-                    adat = json.loads(tiszta, strict=False)
-                    return adat if isinstance(adat, list) else [adat]
-            except urllib.error.HTTPError as he:
-                err_body = he.read().decode("utf-8", errors="ignore") if he else ""
-                utolso_hiba = f"HTTP {he.code} ({modell}): {err_body[:200]}"
-                if he.code == 429:
-                    time.sleep(2)
-                    continue
-                break
-            except Exception as ex:
-                utolso_hiba = f"{modell}: {str(ex)}"
-                time.sleep(1)
+        try:
+            req = urllib.request.Request(api_url, data=payload_bytes, headers={"Content-Type": "application/json", "x-goog-api-key": kulcs})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                res_json = json.loads(resp.read().decode("utf-8"))
+                nyers = res_json["candidates"][0]["content"]["parts"][0]["text"]
+                tiszta = re.sub(r"^```json\s*|\s*```$", "", nyers.strip())
+                adat = json.loads(tiszta, strict=False)
+                return adat if isinstance(adat, list) else [adat]
+        except urllib.error.HTTPError as he:
+            err_body = he.read().decode("utf-8", errors="ignore") if he else ""
+            utolso_hiba = f"HTTP {he.code} ({modell}): {err_body[:150]}"
+            continue
+        except Exception as ex:
+            utolso_hiba = f"{modell}: {str(ex)}"
+            continue
     raise RuntimeError(utolso_hiba)
 
 def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
@@ -92,12 +71,11 @@ def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
     [{"termeknev": "Növény pontos neve", "mennyiseg": 10, "egysegar": 1500.0, "penznem": "HUF", "afa_szorzo": 1.27, "szamlaszam": "2026/12345"}]
     """
 
-    # 3 képes kis csomagokra bontjuk, és egyszerre 4 szálon küldjük be
-    csomag_meret = 3
+    csomag_meret = 4
     csomagok = [img_bytes_lista[i:i + csomag_meret] for i in range(0, len(img_bytes_lista), csomag_meret)]
 
     osszes_tetel = []
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=2) as executor:
         feladatok = [executor.submit(_feldolgoz_csomag, cs, kulcs, modellek, prompt) for cs in csomagok]
         for f in feladatok:
             osszes_tetel.extend(f.result())
