@@ -22,7 +22,28 @@ def kerekitett_nyitasi_ido():
 
 @st.cache_data(ttl=3600)
 def elerheto_gemini_modellek(api_kulcs):
-    return ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    alap_lista = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
+    try:
+        req = urllib.request.Request(API_ALAP, headers={"User-Agent": "Mozilla/5.0", "x-goog-api-key": api_kulcs.strip()})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        talalt = [
+            m.get("name", "").replace("models/", "")
+            for m in data.get("models", [])
+            if "generateContent" in m.get("supportedGenerationMethods", [])
+            and "flash" in m.get("name", "").lower()
+            and "2.0" not in m.get("name", "")
+            and "1.5" not in m.get("name", "")
+            and "audio" not in m.get("name", "").lower()
+            and "image" not in m.get("name", "").lower()
+            and "tts" not in m.get("name", "").lower()
+            and "live" not in m.get("name", "").lower()
+        ]
+        if talalt:
+            return sorted(talalt, key=lambda x: (0 if "3.5-flash-lite" in x else (1 if "3.8-flash" in x else 2), len(x)))
+    except Exception:
+        pass
+    return alap_lista
 
 def _feldolgoz_csomag(csomag_bytes, kulcs, modellek, prompt):
     parts = [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode("utf-8")}} for b in csomag_bytes]
@@ -31,7 +52,7 @@ def _feldolgoz_csomag(csomag_bytes, kulcs, modellek, prompt):
     utolso_hiba = "Ismeretlen hiba"
     for modell in modellek:
         gen_config = {"responseMimeType": "application/json", "temperature": 0.1}
-        if "2.5" in modell:
+        if any(v in modell for v in ["2.5", "3.", "3.5", "3.8"]):
             gen_config["thinkingConfig"] = {"thinkingBudget": 0}
 
         payload_bytes = json.dumps({"contents": [{"parts": parts}], "generationConfig": gen_config}).encode("utf-8")
