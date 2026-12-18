@@ -47,14 +47,20 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         )
         if xls_fajlok:
             uj_beolvasva = False
+            hozzaadott_db = 0
             for f in xls_fajlok:
                 fajl_id = f"xls_{f.name}_{f.size}"
                 if fajl_id in st.session_state["feldolgozott_fajlok"]:
                     continue
                 try:
                     xl_check = pd.ExcelFile(f)
-                    if "Kalkulacio" in xl_check.sheet_names:
-                        df_m = xl_check.parse("Kalkulacio")
+                    elso_lap = xl_check.parse(xl_check.sheet_names[0])
+                    mentett_e = ("Kalkulacio" in xl_check.sheet_names) or (
+                        "Terméknév" in elso_lap.columns and "Alapár" in elso_lap.columns
+                    )
+
+                    if mentett_e:
+                        df_m = xl_check.parse("Kalkulacio") if "Kalkulacio" in xl_check.sheet_names else elso_lap
                         van_mentett_eur = "EUR szorzó" in df_m.columns
                         van_mentett_afa = "ÁFA szorzó" in df_m.columns
 
@@ -74,6 +80,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 alk_eur = eur_arfolyam if 0 < alap < 100 else 1.0
 
                             alk_afa = szamra_konvertal(row.get("ÁFA szorzó")) if (van_mentett_afa and pd.notna(row.get("ÁFA szorzó"))) else 1.27
+                            eladasi_mentett = int(round(szamra_konvertal(row.get("Eladási ár (+30%)", row.get("Eladási ár (Ft)", 0)))))
 
                             st.session_state["tetelek"].append({
                                 "Terméknév": nev, "Kategória": kat, "Egység (Box)": box, "Db / Egység": db_b,
@@ -81,12 +88,16 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 "Hossz": szamra_konvertal(row.get("Hossz", 0)), "Alapár": alap,
                                 "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa or 1.0,
                                 "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
-                                "Fix eladási ár": int(round(szamra_konvertal(row.get("Eladási ár (+30%)", 0))))
+                                "Fix eladási ár": eladasi_mentett
                             })
-                        szkt_s = df_m[df_m["Box"].astype(str).str.strip() == "SZKT"]
-                        if not szkt_s.empty and szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0)) > 0:
-                            uj_szkt = int(round(szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0))))
-                            st.session_state["szkt_ft"] = st.session_state.get("szkt_ft", 0) + uj_szkt
+                            hozzaadott_db += 1
+
+                        if "Box" in df_m.columns:
+                            szkt_s = df_m[df_m["Box"].astype(str).str.strip() == "SZKT"]
+                            if not szkt_s.empty and szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0)) > 0:
+                                uj_szkt = int(round(szamra_konvertal(szkt_s.iloc[0].get("Összes db", 0))))
+                                st.session_state["szkt_ft"] = st.session_state.get("szkt_ft", 0) + uj_szkt
+
                         st.session_state["feldolgozott_fajlok"].add(fajl_id)
                         uj_beolvasva = True
                         continue
@@ -133,22 +144,24 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "Alapár": price, "EUR szorzó": eur_arfolyam, "ÁFA szorzó": 1.27,
                             "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0
                         })
-                    if st.session_state["transport_eur_osszeg"] == 0:
-                        st.session_state["hianyzik_transport"] = True
+                        hozzaadott_db += 1
                     st.session_state["feldolgozott_fajlok"].add(fajl_id)
                     uj_beolvasva = True
                 except Exception as e:
                     st.error(f"Hiba a(z) {f.name} fájl beolvasásakor: {e}")
 
-                if uj_beolvasva:
-                    st.session_state.pop("editor_alap_df", None)
-                    st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
-                    if st.session_state["transport_eur_osszeg"] > 0:
-                        st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
-                        st.session_state["hianyzik_transport"] = False
+            if uj_beolvasva:
+                st.session_state.pop("editor_alap_df", None)
+                st.session_state.pop("editor_alap_kulcs", None)
+                st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
+                if st.session_state["transport_eur_osszeg"] > 0:
+                    st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
+                    st.session_state["hianyzik_transport"] = False
                 elif st.session_state.get("szkt_ft", 0) == 0:
                     st.session_state["hianyzik_transport"] = True
+                st.toast(f"✅ {hozzaadott_db} tétel sikeresen hozzáadva a listához!")
                 st.rerun()
+
 
 
 
