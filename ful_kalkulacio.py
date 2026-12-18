@@ -243,15 +243,18 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             if float(t.get("EUR szorzó", 1.0)) > 1.0:
                 t["EUR szorzó"] = aktiv_eur
 
+        uj_tetelek = [t for t in st.session_state["tetelek"] if not t.get("Mar_kiszamolt", False)]
+
         utalt_osszeg_ft = sum(
             float(t.get("Egység (Box)", 1)) * float(t.get("Db / Egység", 1)) * float(t.get("Alapár", 0)) * float(t.get("EUR szorzó", 1))
-            for t in st.session_state["tetelek"]
+            for t in uj_tetelek
         ) + (osszes_tr_eur * aktiv_eur)
 
         brutto_aru_ertek_ft = sum(
             float(t.get("Egység (Box)", 1)) * float(t.get("Db / Egység", 1)) * float(t.get("Alapár", 0)) * float(t.get("EUR szorzó", 1)) * float(t.get("ÁFA szorzó", 1))
-            for t in st.session_state["tetelek"]
+            for t in uj_tetelek
         )
+
 
         with c2:
             alap_szkt = int(round(osszes_tr_eur * aktiv_eur)) if osszes_tr_eur > 0 else st.session_state.get("szkt_ft", 0)
