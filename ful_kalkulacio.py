@@ -295,66 +295,63 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         ]
         st.session_state["tetelek"] = szerkesztett_df[mentendo_oszlopok].to_dict("records")
 
-            if st.button("🔄 Táblázat oszlopainak frissítése (újraszámolás)", use_container_width=True):
-                st.session_state.pop("editor_alap_df", None)
-                st.rerun()
+        if st.button("🔄 Táblázat oszlopainak frissítése (újraszámolás)", use_container_width=True):
+            st.session_state.pop("editor_alap_df", None)
+            st.rerun()
 
-            # Metrikák, Excel letöltés és Viber blokk is a fragmenten belül marad
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
-            m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
-            m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Összes növény", f"{int(szerkesztett_df['Összes db'].sum()):,} db".replace(",", " "))
+        m2.metric("Összes bekerülés", f"{int((szerkesztett_df['Bekerülési ár (Ft)'] * szerkesztett_df['Összes db']).sum()):,} Ft".replace(",", " "))
+        m3.metric("Tervezett haszon", f"{int(szerkesztett_df['Össz. haszon (Ft)'].sum()):,} Ft".replace(",", " "))
 
-            with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
-                korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
-                if korabbi_xlsx:
-                    try:
-                        st.session_state["korabbi_kategoria_df"] = pd.read_excel(korabbi_xlsx, sheet_name="Kategoria_Osszesito")
-                        st.success("Korábbi havi összesítő betöltve!")
-                    except Exception as e:
-                        st.error(f"Hiba: {e}")
+        with st.expander("➕ Korábbi havi Kategória Összesítő hozzáfűzése (opcionális)"):
+            korabbi_xlsx = st.file_uploader("Korábbi virag_kalkulacio_...xlsx fájl:", type=["xlsx"], key="korabbi_kat_up")
+            if korabbi_xlsx:
+                try:
+                    st.session_state["korabbi_kategoria_df"] = pd.read_excel(korabbi_xlsx, sheet_name="Kategoria_Osszesito")
+                    st.success("Korábbi havi összesítő betöltve!")
+                except Exception as e:
+                    st.error(f"Hiba: {e}")
 
-            akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
-                Beszerzett_db=("Összes db", "sum"),
-                Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
-                Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
+        akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
+            Beszerzett_db=("Összes db", "sum"),
+            Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
+            Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
+        )
+        if st.session_state["korabbi_kategoria_df"] is not None:
+            k_df = st.session_state["korabbi_kategoria_df"].copy()
+            if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
+                k_df = k_df[k_df["Kategória"] != "Összesen:"]
+                akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
+
+        excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
+        ma_budapest = datetime.now(ZoneInfo("Europe/Budapest"))
+        ma_str = ma_budapest.strftime("%Y_%m_%d")
+        akt_honap = ma_budapest.strftime("%Y-%m")
+
+        bc1, bc2 = st.columns(2)
+        with bc1:
+            st.download_button(
+                "📥 Kész Excel Letöltése (.xlsx)",
+                data=excel_bytes,
+                file_name=f"virag_kalkulacio_{ma_str}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True
             )
-            if st.session_state["korabbi_kategoria_df"] is not None:
-                k_df = st.session_state["korabbi_kategoria_df"].copy()
-                if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
-                    k_df = k_df[k_df["Kategória"] != "Összesen:"]
-                    akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
+        with bc2:
+            if st.button(f"☁️ Hozzáadás a havi készlethez ({akt_honap})", use_container_width=True):
+                from ful_keszlet import keszlet_felho_betoltes, keszlet_felho_mentes
+                keszlet_felho_betoltes(akt_honap)
+                uj_besz = szerkesztett_df.groupby("Kategória", as_index=False)["Összes db"].sum().rename(columns={"Összes db": "Beszerzett_db"})
+                if st.session_state["keszlet_beszerzes_df"] is not None:
+                    uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
+                st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
+                keszlet_felho_mentes(akt_honap)
+                st.success(f"✅ Sikeresen hozzáadva a(z) {akt_honap} havi készlethez!")
 
-            excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
-            ma_budapest = datetime.now(ZoneInfo("Europe/Budapest"))
-            ma_str = ma_budapest.strftime("%Y_%m_%d")
-            akt_honap = ma_budapest.strftime("%Y-%m")
-
-            bc1, bc2 = st.columns(2)
-            with bc1:
-                st.download_button(
-                    "📥 Kész Excel Letöltése (.xlsx)",
-                    data=excel_bytes,
-                    file_name=f"virag_kalkulacio_{ma_str}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    type="primary",
-                    use_container_width=True
-                )
-            with bc2:
-                if st.button(f"☁️ Hozzáadás a havi készlethez ({akt_honap})", use_container_width=True):
-                    from ful_keszlet import keszlet_felho_betoltes, keszlet_felho_mentes
-                    keszlet_felho_betoltes(akt_honap)
-                    uj_besz = szerkesztett_df.groupby("Kategória", as_index=False)["Összes db"].sum().rename(columns={"Összes db": "Beszerzett_db"})
-                    if st.session_state["keszlet_beszerzes_df"] is not None:
-                        uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
-                    st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
-                    keszlet_felho_mentes(akt_honap)
-                    st.success(f"✅ Sikeresen hozzáadva a(z) {akt_honap} havi készlethez!")
-
-            megjelenit_viber_blokk(szerkesztett_df)
-
+        megjelenit_viber_blokk(szerkesztett_df)
     else:
         st.info("👆 Tölts fel egy külföldi Excel számlát, egy korábban kiszámolt Excel fájlt (virag_kalkulacio_...xlsx) a Viber árlista újraküldéséhez, vagy fotózz be egy számlát a kezdéshez!")
 
-        st.info("👆 Tölts fel egy külföldi Excel számlát, egy korábban kiszámolt Excel fájlt (virag_kalkulacio_...xlsx) a Viber árlista újraküldéséhez, vagy fotózz be egy számlát a kezdéshez!")
 
