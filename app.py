@@ -166,6 +166,7 @@ with st.sidebar:
         leker_cib_arfolyamok.clear()
         st.session_state.pop("ron_arfolyam_input", None)
         st.session_state.pop("eur_arfolyam_input", None)
+        st.session_state.pop("fo_eur_input", None)
         st.rerun()
 
     biztos_eur = max(100.0, min(1000.0, float(alap_fx)))
