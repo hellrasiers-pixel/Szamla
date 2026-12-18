@@ -147,6 +147,7 @@ def leker_cib_arfolyamok():
 defaults = {
     "tetelek": [], "feldolgozott_fajlok": set(), "transport_eur_osszeg": 0.0,
     "szkt_ft": 0, "banki_dij_ft": 0, "korabbi_kategoria_df": None,
+    "hianyzik_transport": False,
     "foto_uploader_key": 0, "keszlet_beszerzes_df": None, "keszlet_eladas_df": None,
     "ellenorzo_bejovo_df": None, "ellenorzo_kimeno_df": None, "pipalt_szamlak": {}
 }
