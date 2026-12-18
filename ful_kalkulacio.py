@@ -14,7 +14,7 @@ def tisztit_termeknev(nev):
     if not nev:
         return ""
     s = str(nev).strip()
-    s = re.sub(r"06[,.]?0[1-4](?:[,.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
+    s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
     return " ".join(s.split()).strip(" -:/;,")
 
 def uj_lista_inditasa():
@@ -27,7 +27,7 @@ def uj_lista_inditasa():
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
     st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
-    for k in ["fo_eur_input", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df"]:
+    for k in ["fo_eur_input", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df", "editor_alap_kulcs"]:
         st.session_state.pop(k, None)
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek=0.60, havi_fix_szazalek=1.50):
@@ -218,6 +218,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 })
                             for kep in uj_kepek:
                                 st.session_state["feldolgozott_fajlok"].add(f"img_{kep.name}_{kep.size}")
+                            st.session_state.pop("editor_alap_df", None)
+                            st.session_state.pop("editor_alap_kulcs", None)
                             st.session_state["foto_uploader_key"] += 1
                             st.rerun()
                         except Exception as e:
@@ -304,7 +306,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             df_uj["Bruttó ár (Ft)"] = beker_br_l
             df_uj["Szállítás/db (Ft)"] = szall_l
             df_uj["Bekerülési ár (Ft)"] = vegso_l
-            df_uj["Eladási ár (Ft)"] = eladasi
+            df_uj["Eladási ár (Ft)"] = elad_l
             df_uj["Össz. haszon (Ft)"] = haszon_l
             st.session_state["editor_alap_df"] = df_uj
             st.session_state["editor_alap_kulcs"] = editor_kulcs
@@ -356,7 +358,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         szerkesztett_df["Bruttó ár (Ft)"] = beker_br_l
         szerkesztett_df["Szállítás/db (Ft)"] = szall_l
         szerkesztett_df["Bekerülési ár (Ft)"] = vegso_l
-        szerkesztett_df["Eladási ár (Ft)"] = eladasi
+        szerkesztett_df["Eladási ár (Ft)"] = elad_l
         szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
         szerkesztett_df["Mar_kiszamolt"] = szerkesztett_df.get("Mar_kiszamolt", pd.Series(False, index=szerkesztett_df.index)).fillna(False)
         szerkesztett_df["Számlaszám"] = szerkesztett_df.get("Számlaszám", pd.Series("", index=szerkesztett_df.index)).fillna("")
@@ -370,6 +372,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
 
         if st.button("🔄 Táblázat oszlopainak frissítése (újraszámolás)", use_container_width=True):
             st.session_state.pop("editor_alap_df", None)
+            st.session_state.pop("editor_alap_kulcs", None)
             st.rerun()
 
         m1, m2, m3 = st.columns(3)
