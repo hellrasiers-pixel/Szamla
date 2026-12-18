@@ -141,13 +141,16 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     st.error(f"Hiba a(z) {f.name} fájl beolvasásakor: {e}")
 
                 if uj_beolvasva:
-                     st.session_state.pop("editor_alap_df", None)
-                     if st.session_state["transport_eur_osszeg"] > 0:
-                         st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
-                         st.session_state["hianyzik_transport"] = False
-                     elif st.session_state.get("szkt_ft", 0) == 0:
-                         st.session_state["hianyzik_transport"] = True
-                     st.rerun()
+                    st.session_state.pop("editor_alap_df", None)
+                    st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
+                    if st.session_state["transport_eur_osszeg"] > 0:
+                        st.session_state["szkt_ft"] = int(round(st.session_state["transport_eur_osszeg"] * eur_arfolyam))
+                        st.session_state["hianyzik_transport"] = False
+                elif st.session_state.get("szkt_ft", 0) == 0:
+                    st.session_state["hianyzik_transport"] = True
+                st.rerun()
+
+
 
 
     with tab_foto:
