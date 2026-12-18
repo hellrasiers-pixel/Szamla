@@ -292,8 +292,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             uj_tetelek = szerkesztett_df[mentendo_oszlopok].to_dict("records")
             st.session_state["tetelek"] = uj_tetelek
             if st.button("🔄 Táblázat oszlopainak újraszámolása", use_container_width=True):
+                st.rerun(scope="fragment")
                 
-
 
             # Metrikák, Excel letöltés és Viber blokk is a fragmenten belül marad
             m1, m2, m3 = st.columns(3)
