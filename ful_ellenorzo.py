@@ -131,6 +131,27 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         )
         for _, r in szerk_ell.iterrows():
             st.session_state["pipalt_szamlak"][r["Számlaszám"]] = bool(r["Feldolgozva"])
+        noveny_df["Feldolgozva"] = noveny_df["Számlaszám"].map(lambda s: st.session_state["pipalt_szamlak"].get(s, False))
+
+        szerk_ell = st.data_editor(
+            noveny_df,
+            use_container_width=True,
+            hide_index=True,
+            disabled=["Dátum", "Számlaszám", "Kiállító", "Típus", "Nettó (Ft)", "Bruttó (Ft)"],
+            key="ell_editor"
+        )
+        valtozott_pipa = False
+        for _, r in szerk_ell.iterrows():
+            szam = r["Számlaszám"]
+            uj_allapot = bool(r["Feldolgozva"])
+            if st.session_state["pipalt_szamlak"].get(szam, False) != uj_allapot:
+                st.session_state["pipalt_szamlak"][szam] = uj_allapot
+                valtozott_pipa = True
+
+        if valtozott_pipa:
+            from kategoria_seged import github_pipalt_mentes
+            github_pipalt_mentes(st.session_state["pipalt_szamlak"])
+
         st.session_state["ellenorzo_bejovo_df"].loc[noveny_df.index, "Feldolgozva"] = szerk_ell["Feldolgozva"]
 
         if len(rezsi_df) > 0:
