@@ -146,7 +146,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             "Cserép": str(df_raw.iloc[i, idx_pot]).strip() if idx_pot is not None and pd.notna(df_raw.iloc[i, idx_pot]) else "",
                             "Hossz": szamra_konvertal(df_raw.iloc[i, idx_len]) if idx_len is not None else 0,
                             "Alapár": price, "EUR szorzó": eur_arfolyam, "ÁFA szorzó": 1.27,
-                            "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0
+                            "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0,
                             "Mar_kiszamolt": True
                         })
                         hozzaadott_db += 1
