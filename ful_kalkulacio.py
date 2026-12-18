@@ -423,14 +423,14 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
             )
             if st.session_state["korabbi_kategoria_df"] is not None:
-            k_df = st.session_state["korabbi_kategoria_df"].copy()
-            if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
-                k_df = k_df[k_df["Kategória"] != "Összesen:"]
-                akt_kat = (
-                    pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat])
-                    .groupby("Kategória", as_index=False)
-                    .sum()
-                )
+                k_df = st.session_state["korabbi_kategoria_df"].copy()
+                if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
+                    k_df = k_df[k_df["Kategória"] != "Összesen:"]
+                    akt_kat = (
+                        pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat])
+                        .groupby("Kategória", as_index=False)
+                        .sum()
+                    )
 
 
         excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
