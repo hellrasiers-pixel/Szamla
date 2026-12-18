@@ -215,7 +215,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                     "ÁFA szorzó": szamra_konvertal(t.get("afa_szorzo", 1.27)) or 1.0,
                                     "Súlyozás": nyers_ar if eur_e else 0.0,
                                     "Haszon szorzó": 1.30,
-                                    "Fix eladási ár": 0
+                                    "Fix eladási ár": 0,
                                     "Mar_kiszamolt": False
                                 })
                             for kep in uj_kepek:
