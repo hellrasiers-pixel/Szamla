@@ -300,22 +300,35 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         )
 
         # Az alatta lévő összesítő, Excel és Viber mindig a friss beírt adatokból számol
-        szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"].fillna(1) * szerkesztett_df["Db / Egység"].fillna(1)
-        suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"].fillna(0)).sum()
+        szerkesztett_df = szerkesztett_df[
+            szerkesztett_df["Terméknév"].notna() & (szerkesztett_df["Terméknév"].astype(str).str.strip() != "")
+        ].reset_index(drop=True)
+
+        szerkesztett_df["Egység (Box)"] = szerkesztett_df["Egység (Box)"].apply(lambda x: int(round(szamra_konvertal(x))) or 1)
+        szerkesztett_df["Db / Egység"] = szerkesztett_df["Db / Egység"].apply(lambda x: int(round(szamra_konvertal(x))) or 1)
+        szerkesztett_df["Összes db"] = szerkesztett_df["Egység (Box)"] * szerkesztett_df["Db / Egység"]
+        szerkesztett_df["Súlyozás"] = szerkesztett_df["Súlyozás"].apply(szamra_konvertal)
+
+        suly_osszeg = (szerkesztett_df["Összes db"] * szerkesztett_df["Súlyozás"]).sum()
         beker_br_l, szall_l, vegso_l, elad_l, haszon_l = list(), list(), list(), list(), list()
         for _, row in szerkesztett_df.iterrows():
-            db = float(row["Összes db"] or 0)
-            beker_br = round(float(row["Alapár"] or 0) * float(row["EUR szorzó"] or 1) * float(row["ÁFA szorzó"] or 1))
-            suly = float(row["Súlyozás"] or 0)
+            db = szamra_konvertal(row.get("Összes db", 0))
+            alapar = szamra_konvertal(row.get("Alapár", 0))
+            eur_sz = szamra_konvertal(row.get("EUR szorzó", 1)) or 1.0
+            afa_sz = szamra_konvertal(row.get("ÁFA szorzó", 1)) or 1.0
+            beker_br = round(alapar * eur_sz * afa_sz)
+            suly = szamra_konvertal(row.get("Súlyozás", 0))
             szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
             vegso_beker = beker_br + szall_egyseg
-            fix_ar = float(row["Fix eladási ár"] or 0)
-            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
+            fix_ar = szamra_konvertal(row.get("Fix eladási ár", 0))
+            haszon_sz = szamra_konvertal(row.get("Haszon szorzó", 1.30)) or 1.30
+            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * haszon_sz)
             beker_br_l.append(beker_br)
             szall_l.append(szall_egyseg)
             vegso_l.append(vegso_beker)
             elad_l.append(eladasi)
             haszon_l.append(round((eladasi - vegso_beker) * db))
+
 
         szerkesztett_df["Bruttó ár (Ft)"] = beker_br_l
         szerkesztett_df["Szállítás/db (Ft)"] = szall_l
