@@ -154,6 +154,15 @@ defaults = {
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
+        
+if not st.session_state.get("github_pipalt_betoltve", False):
+    from kategoria_seged import github_adatok, github_pipalt_betoltes
+    token, _ = github_adatok()
+    if token:
+        mentett_pipak = github_pipalt_betoltes()
+        if mentett_pipak:
+            st.session_state["pipalt_szamlak"].update(mentett_pipak)
+    st.session_state["github_pipalt_betoltve"] = True
 
 with st.sidebar:
     st.header("⚙️ Beállítások")
