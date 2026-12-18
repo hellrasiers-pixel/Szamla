@@ -53,7 +53,6 @@ def general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt):
         ws[f"S{r}"] = afa_sz
         ws[f"T{r}"] = str(row.get("Számlaszám", "")).strip()
 
-
         ws[f"I{r}"].fill = sarga
         ws[f"L{r}"].fill = zold
         ws[f"M{r}"].fill = kek
