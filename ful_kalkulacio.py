@@ -289,7 +289,11 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             "Cserép", "Hossz", "Alapár", "EUR szorzó", "ÁFA szorzó",
             "Súlyozás", "Haszon szorzó", "Fix eladási ár"
         ]
-        st.session_state["tetelek"] = szerkesztett_df[mentendo_oszlopok].to_dict("records")
+        uj_tetelek = szerkesztett_df[mentendo_oszlopok].to_dict("records")
+        if uj_tetelek != st.session_state["tetelek"]:
+            st.session_state["tetelek"] = uj_tetelek
+            st.rerun()
+
 
 
         m1, m2, m3 = st.columns(3)
