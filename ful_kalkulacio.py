@@ -366,6 +366,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         szerkesztett_df["Eladási ár (Ft)"] = elad_l
         szerkesztett_df["Össz. haszon (Ft)"] = haszon_l
         szerkesztett_df["Mar_kiszamolt"] = szerkesztett_df.get("Mar_kiszamolt", pd.Series(False, index=szerkesztett_df.index)).fillna(False)
+        szerkesztett_df["Számlaszám"] = szerkesztett_df.get("Számlaszám", pd.Series("", index=szerkesztett_df.index)).fillna("")
 
         mentendo_oszlopok = [
             "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
