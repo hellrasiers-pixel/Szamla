@@ -137,7 +137,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     st.session_state["feldolgozott_fajlok"].add(fajl_id)
                     uj_beolvasva = True
                 except Exception as e:
-
                     st.error(f"Hiba a(z) {f.name} fájl beolvasásakor: {e}")
 
             if uj_beolvasva:
@@ -173,80 +172,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             adatok = json.loads(re.sub(r"^```json\s*|\s*```$", "", ai_szamla_beolvasas(img_bytes, api_key).strip()), strict=False)
                             if isinstance(adatok, dict):
                                 adatok = [adatok]
-                            for t in adatok: 
-                                nev = tisztit_termeknev(t.get("termeknev", "Ismeretlen")) or "Ismeretlen"
-                                db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
-                                st.session_state["tetelek"].append({
-                                    "Terméknév": nev,
-                                    "Kategória": kategoria_felismeres(nev),
-                                    "Egység (Box)": db,
-                                    "Db / Egység": 1,
-                                    "Összes db": db,
-                                    "Cserép": "",
-                                    "Hossz": 0,
-                                    "Alapár": szamra_konvertal(t.get("egysegar_ft", 0)),
-                                    "EUR szorzó": 1.0,
-                                    "ÁFA szorzó": szamra_konvertal(t.get("afa_szorzo", 1.27)) or 1.0,
-                                    "Súlyozás": 0.0,
-                                    "Haszon szorzó": 1.30,
-                                    "Fix eladási ár": 0
-                                })
-                            for kep in uj_kepek:
-                                st.session_state["feldolgozott_fajlok"].add(f"img_{kep.name}_{kep.size}")
-                            st.session_state["foto_uploader_key"] += 1
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Hiba: {e}")
-    if st.session_state["tetelek"]:
-        st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                if "fo_eur_input" not in st.session_state:
-                    st.session_state["fo_eur_input"] = float(eur_arfolyam)
-                aktiv_eur = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, step=0.5, key="fo_eur_input")
-                extra_transport_eur = st.number_input("Kézi szállítás hozzáadása (EUR):", min_value=0.0, value=0.0, step=10.0, key="extra_tr_eur")
-                osszes_tr_eur = st.session_state.get("transport_eur_osszeg", 0.0) + extra_transport_eur
-                if osszes_tr_eur > 0:
-                    st.caption(f"Összes Transport: **{osszes_tr_eur:.2f} EUR**")
-    
-            # Aktuális tételértékek kiszámítása az automatikus díjakhoz
-            for t in st.session_state["tetelek"]:
-                if float(t.get("EUR szorzó", 1.0)) > 1.0:
-                    t["EUR szorzó"] = aktiv_eur
-    
-            utalt_osszeg_ft = sum(
-                float(t.get("Egység (Box)", 1)) * float(t.get("Db / Egység", 1)) * float(t.get("Alapár", 0)) * float(t.get("EUR szorzó", 1))
-                for t in st.session_state["tetelek"]
-            ) + (osszes_tr_eur * aktiv_eur)
-    
-            brutto_aru_ertek_ft = sum(
-                float(t.get("Egység (Box)", 1)) * float(t.get("Db / Egység", 1)) * float(t.get("Alapár", 0)) * float(t.get("EUR szorzó", 1)) * float(t.get("ÁFA szorzó", 1))
-                for t in st.session_state["tetelek"]
-            )
-    
-            with c2:
-                alap_szkt = int(round(osszes_tr_eur * aktiv_eur)) if osszes_tr_eur > 0 else st.session_state.get("szkt_ft", 0)
-                szkt_ft = st.number_input("Szállítási költség (SZKT, Ft):", min_value=0, value=int(alap_szkt), step=100, key=f"szkt_ft_uj_{osszes_tr_eur}_{aktiv_eur}")
-                if st.session_state.get("hianyzik_transport", False) and szkt_ft == 0:
-                    st.warning("⚠️ Nem volt 'Transport' sor! Írd be balra euróban (pl. 100), és átszámolom.")
-    
-            with c3:
-                auto_banki = int(round(utalt_osszeg_ft * (banki_dij_szazalek / 100.0)))
-                banki_dij_ft = st.number_input(
-                    f"Banki átutalási díj ({banki_dij_szazalek:.2f}%, Ft):",
-                    min_value=0,
-                    value=auto_banki,
-                    step=100,
-                    key=f"banki_dij_ft_{auto_banki}"
-                )
-                auto_havi_fix = int(round(brutto_aru_ertek_ft * (havi_fix_szazalek / 100.0)))
-                havi_fix_ft = st.number_input(
-                    f"Havi fix költség átalány ({havi_fix_szazalek:.2f}%, Ft):",
-                    min_value=0,
-                    value=auto_havi_fix,
-                    step=100,
-                    key=f"havi_fix_ft_{auto_havi_fix}"
-                )
+                            for t in adatok:
+
     
             teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
 
