@@ -104,6 +104,15 @@ def github_szotar_betoltes():
 
 def github_szotar_mentes(szotar_dict):
     return github_json_mentes("sajat_szotar.json", szotar_dict, "Sajat kategoria szotar frissitese")
+    
+def github_pipalt_betoltes():
+    adat, sha = github_json_betoltes("pipalt_szamlak.json")
+    if sha:
+        st.session_state["gh_sha_pipalt_szamlak.json"] = sha
+    return adat
+
+def github_pipalt_mentes(pipalt_dict):
+    return github_json_mentes("pipalt_szamlak.json", pipalt_dict, "Pipalt szamlak frissitese")
 
 def biztosit_szotar_betoltve():
     if "egyeni_szotar" not in st.session_state:
