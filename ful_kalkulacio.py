@@ -90,7 +90,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 "Hossz": szamra_konvertal(row.get("Hossz", 0)), "Alapár": alap,
                                 "EUR szorzó": alk_eur, "ÁFA szorzó": alk_afa or 1.0,
                                 "Súlyozás": szamra_konvertal(row.get("Súlyozás", 0)), "Haszon szorzó": 1.30,
-                                "Fix eladási ár": eladasi_mentett
+                                "Fix eladási ár": eladasi_mentett,
                                 "Mar_kiszamolt": True
                             })
                             hozzaadott_db += 1
