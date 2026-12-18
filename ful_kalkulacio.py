@@ -422,6 +422,11 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             if "Kategória" in k_df.columns and "Beszerzett_db" in k_df.columns:
                 k_df = k_df[k_df["Kategória"] != "Összesen:"]
                 akt_kat = pd.concat([k_df[["Kategória", "Beszerzett_db", "Bekerulesi_ertek_Ft", "Tervezett_haszon_Ft"]], akt_kat]).groupby("Kategória", as_index=False).sum()
+        akt_kat = szerkesztett_df.groupby("Kategória", as_index=False).agg(
+            Beszerzett_db=("Összes db", "sum"),
+            Bekerulesi_ertek_Ft=("Bekerülési ár (Ft)", lambda x: int((x * szerkesztett_df.loc[x.index, "Összes db"]).sum())),
+            Tervezett_haszon_Ft=("Össz. haszon (Ft)", "sum")
+        )
 
         excel_bytes = general_kalkulacio_excel(szerkesztett_df, akt_kat, teljes_szkt)
         ma_budapest = datetime.now(ZoneInfo("Europe/Budapest"))
