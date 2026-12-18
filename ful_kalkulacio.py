@@ -258,7 +258,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
 
         with c3:
             mar_tartalmazza = st.session_state.get("mentett_szkt_betoltve", False)
-            auto_banki = int(round(utalt_osszeg_ft * (banki_dij_szazalek / 100.0)))
+            auto_banki = 0 if mar_tartalmazza else int(round(utalt_osszeg_ft * (banki_dij_szazalek / 100.0)))
             banki_dij_ft = st.number_input(
                 f"Banki átutalási díj ({banki_dij_szazalek:.2f}%, Ft):",
                 min_value=0,
@@ -266,8 +266,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 step=100,
                 key=f"banki_dij_ft_{auto_banki}"
             )
-            mar_tartalmazza = st.session_state.get("mentett_szkt_betoltve", False)
-            auto_havi_fix = int(round(brutto_aru_ertek_ft * (havi_fix_szazalek / 100.0)))
+            auto_havi_fix = 0 if mar_tartalmazza else int(round(brutto_aru_ertek_ft * (havi_fix_szazalek / 100.0)))
             havi_fix_ft = st.number_input(
                 f"Havi fix költség átalány ({havi_fix_szazalek:.2f}%, Ft):",
                 min_value=0,
@@ -277,6 +276,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             )
             if mar_tartalmazza:
                 st.caption("ℹ️ Mentett Excel visszatöltve: a banki és havi fix díj alapból 0 Ft, mert az SZKT már tartalmazza.")
+
     
         teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
 
