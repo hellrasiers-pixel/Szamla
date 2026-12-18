@@ -121,18 +121,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
             egyenleg = st.session_state["ellenorzo_kimeno_df"] - df_b_ell["Bruttó (Ft)"].sum()
             em3.metric("Kimenő - Bejövő egyenleg", f"{egyenleg:,} Ft".replace(",", " "))
 
-        st.markdown("#### 🌿 Pipálható Növényszámla Ellenőrzőlista")
-        szerk_ell = st.data_editor(
-            noveny_df,
-            use_container_width=True,
-            hide_index=True,
-            disabled=["Dátum", "Számlaszám", "Kiállító", "Típus", "Nettó (Ft)", "Bruttó (Ft)"],
-            key="ell_editor"
-        )
-        for _, r in szerk_ell.iterrows():
-            st.session_state["pipalt_szamlak"][r["Számlaszám"]] = bool(r["Feldolgozva"])
-        noveny_df["Feldolgozva"] = noveny_df["Számlaszám"].map(lambda s: st.session_state["pipalt_szamlak"].get(s, False))
-
+        st.markdown("#### 🌿 Pipálható Növényszámla Ellenőrzőlista")        
         szerk_ell = st.data_editor(
             noveny_df,
             use_container_width=True,
