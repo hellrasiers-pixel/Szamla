@@ -279,10 +279,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 step=100,
                 key=f"havi_fix_ft_{auto_havi_fix}"
             )
-            if mar_tartalmazza:
-                st.caption("ℹ️ Mentett Excel visszatöltve: a banki és havi fix díj alapból 0 Ft, mert az SZKT már tartalmazza.")
-
-    
+                
         teljes_szkt = szkt_ft + banki_dij_ft + havi_fix_ft
 
 
