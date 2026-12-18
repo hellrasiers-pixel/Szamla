@@ -219,7 +219,10 @@ def szotar_oldalsav_ui():
 def manualis_parosito_ui(alap_szotar, df_b, df_e, mentes_callback=None):
     biztosit_szotar_betoltve()
     ismert_kats = sorted(list(set(alap_szotar.values())))
-    ossz_kat = set(list(df_b["Kategória"] if df_b is not None else list()) + list(df_e["Kategória"] if df_e is not None else list()))
+    ossz_kat = set(
+        list(df_b["Kategória"] if df_b is not None else list()) +
+        list(df_e["Kategória"] if df_e is not None else list())
+    )
     ismeretlen_kats = sorted([
         k for k in ossz_kat
         if k not in ismert_kats and k not in st.session_state["egyeni_szotar"].values()
@@ -230,7 +233,9 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e, mentes_callback=None):
             with pc1:
                 valasztott_tetel = st.selectbox("Melyik tétel?", ismeretlen_kats, key="par_tetel")
             with pc2:
-                cel_opciok = ["➕ Új kategória létrehozása..."] + sorted(list(set(ismert_kats) | set(st.session_state["egyeni_szotar"].values())))
+                cel_opciok = ["➕ Új kategória létrehozása..."] + sorted(
+                    list(set(ismert_kats) | set(st.session_state["egyeni_szotar"].values()))
+                )
                 valasztott_kat = st.selectbox("Melyik kategóriába tartozik?", cel_opciok, key="par_kat")
                 if valasztott_kat == "➕ Új kategória létrehozása...":
                     cel_kategoria = st.text_input(
@@ -247,5 +252,20 @@ def manualis_parosito_ui(alap_szotar, df_b, df_e, mentes_callback=None):
                     kulcs = szoveg_normalizalas(valasztott_tetel) or valasztott_tetel.lower()
                     st.session_state["egyeni_szotar"][kulcs] = cel_kategoria
                     github_szotar_mentes(st.session_state["egyeni_szotar"])
+
                     if df_b is not None:
                         df_b["Kategória"] = df_b["Kategória"].replace(valasztott_tetel, cel_kategoria)
+                        st.session_state["keszlet_beszerzes_df"] = (
+                            df_b.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
+                        )
+                    if df_e is not None:
+                        df_e["Kategória"] = df_e["Kategória"].replace(valasztott_tetel, cel_kategoria)
+                        st.session_state["keszlet_eladas_df"] = (
+                            df_e.groupby("Kategória", as_index=False)["Eladott_db"].sum()
+                        )
+
+                    if mentes_callback:
+                        mentes_callback()
+                    st.toast(f"✅ Párosítva: {valasztott_tetel} ➔ {cel_kategoria}")
+                    st.rerun()
+
