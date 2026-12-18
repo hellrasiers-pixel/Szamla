@@ -29,8 +29,7 @@ def uj_lista_inditasa():
     for k in ["fo_eur_input", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df"]:
         st.session_state.pop(k, None)
 
-
-def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal):
+def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek=0.60, havi_fix_szazalek=1.50):
     c_h1, c_h2 = st.columns([3, 1])
     with c_h1:
         st.subheader("1️⃣ Számlák és fájlok betöltése")
@@ -137,10 +136,8 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                         st.session_state["hianyzik_transport"] = True
                     st.session_state["feldolgozott_fajlok"].add(fajl_id)
                     uj_beolvasva = True
-    
-                    st.session_state["feldolgozott_fajlok"].add(fajl_id)
-                    uj_beolvasva = True
                 except Exception as e:
+
                     st.error(f"Hiba a(z) {f.name} fájl beolvasásakor: {e}")
 
             if uj_beolvasva:
@@ -200,7 +197,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             st.rerun()
                         except Exception as e:
                             st.error(f"Hiba: {e}")
-   
+    if st.session_state["tetelek"]:
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
             c1, c2, c3 = st.columns(3)
             with c1:
