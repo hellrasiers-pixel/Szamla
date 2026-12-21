@@ -1,99 +1,102 @@
 import streamlit as st
-import math
-from kategoria_seged import github_adatok, github_json_betoltes, github_json_mentes
-from vevoi_rendeles import kinalat_felho_mentes
-
-def _app_url_betoltes():
-    if "mentett_app_url" not in st.session_state:
-        token, _ = github_adatok()
-        if token:
-            adat, sha = github_json_betoltes("app_beallitasok.json")
-            if sha:
-                st.session_state["gh_sha_app_beallitasok.json"] = sha
-            st.session_state["mentett_app_url"] = adat.get("app_url", "") if isinstance(adat, dict) else ""
-        else:
-            st.session_state["mentett_app_url"] = ""
-    return st.session_state["mentett_app_url"]
+import urllib.parse
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from kalk_ai import kerekitett_nyitasi_ido
+from kategoria_seged import github_adatok, github_json_mentes
 
 def megjelenit_viber_blokk(szerkesztett_df):
     st.divider()
-    st.subheader("📱 Viber Árlista & Vevői Rendelési Link")
+    st.subheader("4️⃣ Viber Árlista & Vevői Rendelési Link")
 
-    vc1, vc2, vc3 = st.columns([1.4, 1.2, 1.2])
+    vc1, vc2, vc3 = st.columns(3)
     with vc1:
-        lista_nyelv = st.radio(
-            "Árlista típusa:",
-            ["🇭🇺 Magyar (Bruttó Ft)", "🇪🇺 EU / Román (0% ÁFA – LEI & Ft)"],
-            horizontal=True
-        )
+        nyelv = st.radio("Viber üzenet nyelve:", ["🇭🇺 Magyar (Bruttó Ft)", "🇬🇧 Angol / EU (0% VAT - LEI & Ft)"], key="viber_nyelv")
     with vc2:
-        ron_arfolyam = st.number_input(
-            "1 RON (LEI) árfolyama (Ft):",
-            min_value=50.0,
-            max_value=150.0,
-            value=78.0,
-            step=0.5
-        )
+        ron_arfolyam = st.number_input("RON (LEI) árfolyam (1 RON = Ft):", min_value=50.0, max_value=120.0, value=78.5, step=0.1, key="viber_ron_arf")
     with vc3:
-        alap_url = _app_url_betoltes()
-        app_url = st.text_input(
-            "Rendelési oldal alapcíme (URL):",
-            value=alap_url,
-            placeholder="https://te-appod.streamlit.app"
-        )
-        if app_url != alap_url:
-            st.session_state["mentett_app_url"] = app_url.strip()
-            token, _ = github_adatok()
-            if token:
-                github_json_mentes("app_beallitasok.json", {"app_url": app_url.strip()}, "App URL mentese")
+        alap_nyitas = kerekitett_nyitasi_ido()
+        nyitas_ido = st.text_input("Nyitás / Átvétel időpontja:", value=alap_nyitas, key="viber_nyitas")
 
-    # Kínálat publikálása a ?rendeles=1 linkre
-    if st.button("🌐 Aktuális kínálat feltöltése a vevői rendelési linkre (?rendeles=1)", type="primary", use_container_width=True):
-        kinalat_lista = []
+    app_url = st.text_input(
+        "🌐 Alkalmazásod publikus webcíme (a rendelési linkhez):",
+        value=st.session_state.get("publikus_app_url", ""),
+        placeholder="pl. https://te-appod.streamlit.app",
+        key="viber_app_url_input"
+    )
+    if app_url:
+        st.session_state["publikus_app_url"] = app_url.strip().rstrip("/")
+
+    tiszta_url = st.session_state.get("publikus_app_url", "").strip().rstrip("/")
+    rendeles_link = f"{tiszta_url}/?rendeles=1" if tiszta_url else ""
+
+    if st.button("🌐 Kínálat feltöltése a vevői rendelési linkre (Felhő)", type="primary", use_container_width=True):
+        token, _ = github_adatok()
+        if not token:
+            st.error("⚠️ Nincs megadva GitHub token a Secrets-ben!")
+        else:
+            tetelek_lista = []
+            for _, row in szerkesztett_df.iterrows():
+                nev = str(row.get("Terméknév", "")).strip()
+                if not nev:
+                    continue
+                brutto_ft = int(round(float(row.get("Eladási ár (Ft)", 0))))
+                afa_sz = float(row.get("ÁFA szorzó", 1.27)) or 1.27
+                netto_ft = int(round(brutto_ft / afa_sz)) if afa_sz > 1.0 else brutto_ft
+                netto_lei = round(netto_ft / ron_arfolyam, 2) if ron_arfolyam > 0 else 0.0
+                tetelek_lista.append({
+                    "termeknev": nev,
+                    "kategoria": str(row.get("Kategória", "")).strip(),
+                    "brutto_ft": brutto_ft,
+                    "netto_ft": netto_ft,
+                    "netto_lei": netto_lei
+                })
+            kinalat_adat = {
+                "frissitve": datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M"),
+                "nyitas_ido": nyitas_ido,
+                "ron_arfolyam": ron_arfolyam,
+                "tetelek": tetelek_lista
+            }
+            if github_json_mentes("aktualis_kinalat.json", kinalat_adat, "Aktualis kinalat frissitese a vevoi linkhez"):
+                st.success(f"✅ Sikeresen publikálva ({len(tetelek_lista)} tétel)! A vevők már látják a friss kínálatot.")
+
+    ma_str = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d.")
+    magyar_e = "Magyar" in nyelv
+
+    if magyar_e:
+        sorok = [f"🌸 *FRISS VIRÁG KÍNÁLAT ({ma_str})* 🌸", f"🕒 Átvétel / Nyitás: *{nyitas_ido}*", ""]
         for _, row in szerkesztett_df.iterrows():
             nev = str(row.get("Terméknév", "")).strip()
-            if not nev or nev.lower() == "nan":
+            if not nev:
                 continue
-            brutto_ar = int(round(float(row.get("Eladási ár (Ft)", 0))))
-            netto_ar = int(round(brutto_ar / 1.27))
-            kinalat_lista.append({
-                "nev": nev,
-                "kategoria": str(row.get("Kategória", "Egyéb")).strip(),
-                "brutto_huf": brutto_ar,
-                "netto_huf": netto_ar
-            })
-        if kinalat_felho_mentes(kinalat_lista, ron_arfolyam=ron_arfolyam):
-            st.success(f"✅ Sikeresen publikálva ({len(kinalat_lista)} tétel)! A vevők mostantól látják a ?rendeles=1 linken.")
-
-    eu_e = "EU" in lista_nyelv
-    sorok = []
-    if eu_e:
-        sorok.append("🌿 FRESH PLANT & FLOWER OFFER (0% EU VAT) 🌿")
-        sorok.append("")
+            ar = int(round(float(row.get("Eladási ár (Ft)", 0))))
+            sorok.append(f"🌿 {nev} – *{ar:,} Ft*".replace(",", " "))
+        if rendeles_link:
+            sorok.extend(["", f"🛒 *Rendelés leadása itt (kattints a linkre):*", rendeles_link])
     else:
-        sorok.append("🌿 FRISS VIRÁG & NÖVÉNY KÍNÁLAT 🌿")
-        sorok.append("")
-
-    for _, row in szerkesztett_df.iterrows():
-        nev = str(row.get("Terméknév", "")).strip()
-        if not nev or nev.lower() == "nan":
-            continue
-        brutto_ar = int(round(float(row.get("Eladási ár (Ft)", 0))))
-        if eu_e:
-            netto_huf = int(round(brutto_ar / 1.27))
-            netto_lei = math.ceil((netto_huf / ron_arfolyam) * 10) / 10.0
-            sorok.append(f"• {nev} – {netto_lei:.2f} LEI ({netto_huf:,} Ft)".replace(",", " "))
-        else:
-            sorok.append(f"• {nev} – {brutto_ar:,} Ft".replace(",", " "))
-
-    tiszta_url = app_url.strip().rstrip("/")
-    if tiszta_url:
-        rendeles_url = f"{tiszta_url}/?rendeles=1"
-        sorok.append("")
-        if eu_e:
-            sorok.append(f"👉 Place your order online here: {rendeles_url}")
-        else:
-            sorok.append(f"👉 Rendelés leadása online itt: {rendeles_url}")
+        sorok = [f"🌸 *FRESH FLOWER OFFER ({ma_str})* 🌸", f"🕒 Pickup / Opening: *{nyitas_ido}*", "*(0% EU VAT net prices)*", ""]
+        for _, row in szerkesztett_df.iterrows():
+            nev = str(row.get("Terméknév", "")).strip()
+            if not nev:
+                continue
+            brutto_ft = float(row.get("Eladási ár (Ft)", 0))
+            afa_sz = float(row.get("ÁFA szorzó", 1.27)) or 1.27
+            netto_ft = int(round(brutto_ft / afa_sz)) if afa_sz > 1.0 else int(round(brutto_ft))
+            netto_lei = netto_ft / ron_arfolyam if ron_arfolyam > 0 else 0.0
+            sorok.append(f"🌿 {nev} – *{netto_lei:.2f} LEI* ({netto_ft:,} Ft)".replace(",", " "))
+        if rendeles_link:
+            sorok.extend(["", f"🛒 *Place your order here (click the link):*", rendeles_link])
 
     viber_szoveg = "\n".join(sorok)
-    st.text_area("Kimásolható Viber üzenet (a jobb felső sarokban lévő ikonnal egy kattintással másolható):", value=viber_szoveg, height=280)
+
+    st.text_area("📋 Elkészült Viber üzenet (előnézet és másolás):", value=viber_szoveg, height=280, key="viber_preview_box")
+
+    kodolt_szoveg = urllib.parse.quote(viber_szoveg)
+    viber_uri = f"viber://forward?text={kodolt_szoveg}"
+
+    bc1, bc2 = st.columns(2)
+    with bc1:
+        st.link_button("🟣 Viber megnyitása és küldés", url=viber_uri, type="primary", use_container_width=True)
+    with bc2:
+        if rendeles_link:
+            st.link_button("👀 Vevői rendelési oldal megnyitása", url=rendeles_link, use_container_width=True)
