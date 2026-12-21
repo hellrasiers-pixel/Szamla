@@ -18,15 +18,59 @@ def rezsi_szamla_e(kiallito):
 def _merleg_fajlnev(honap_str):
     return f"merleg_{honap_str.replace('-', '_')}.json"
 
+def _formaz_egesz(ertek):
+    szam = int(round(float(ertek or 0)))
+    return f"{szam:,}".replace(",", " ")
+
+def _formaz_tizedes(ertek):
+    szam = float(ertek or 0.0)
+    if szam.is_integer():
+        return f"{int(szam):,}".replace(",", " ")
+    egesz, tort = f"{szam:.2f}".split(".")
+    return f"{int(egesz):,}".replace(",", " ") + "," + tort
+
+def _tagolt_szam_input(cimke, alap_ertek, key, tizedes=False):
+    if key not in st.session_state:
+        st.session_state[key] = _formaz_tizedes(alap_ertek) if tizedes else _formaz_egesz(alap_ertek)
+
+    def _on_change():
+        nyers = str(st.session_state.get(key, "")).strip()
+        if not nyers:
+            st.session_state[key] = "0"
+            return
+        tisztitott = re.sub(r"[^\d.,-]", "", nyers.replace(",", "."))
+        try:
+            val = max(0.0, float(tisztitott)) if tisztitott else 0.0
+        except ValueError:
+            val = 0.0
+        st.session_state[key] = _formaz_tizedes(val) if tizedes else _formaz_egesz(val)
+
+    szoveg = st.text_input(cimke, key=key, on_change=_on_change)
+    tisztitott = re.sub(r"[^\d.,-]", "", str(szoveg).replace(",", "."))
+    try:
+        val = max(0.0, float(tisztitott)) if tisztitott else 0.0
+    except ValueError:
+        val = 0.0
+    return val if tizedes else int(round(val))
+
 def merleg_felho_betoltes(honap_str):
     adat, sha = github_json_betoltes(_merleg_fajlnev(honap_str))
     if sha:
         st.session_state[f"gh_sha_{_merleg_fajlnev(honap_str)}"] = sha
-    st.session_state["merleg_hetek"] = adat.get("hetek", [0, 0, 0, 0, 0])
+    hetek = adat.get("hetek", [0, 0, 0, 0, 0])
+    if len(hetek) < 5:
+        hetek = list(hetek) + [0] * (5 - len(hetek))
+    st.session_state["merleg_hetek"] = hetek
     st.session_state["merleg_kulfoldi_kezi_eur"] = float(adat.get("kulfoldi_kezi_eur", 0.0))
     st.session_state["merleg_kulfoldi_kezi_ft"] = int(adat.get("kulfoldi_kezi_ft", 0))
     st.session_state["merleg_magyar_kezi_brutto_ft"] = int(adat.get("magyar_kezi_brutto_ft", 0))
     st.session_state["merleg_betoltott_honap"] = honap_str
+
+    # Frissítjük a beviteli mezők formázott megjelenését is a betöltött adatokkal
+    st.session_state[f"kezi_kulf_eur_txt_{honap_str}"] = _formaz_tizedes(st.session_state["merleg_kulfoldi_kezi_eur"])
+    st.session_state[f"kezi_magyar_brutto_txt_{honap_str}"] = _formaz_egesz(st.session_state["merleg_magyar_kezi_brutto_ft"])
+    for i in range(5):
+        st.session_state[f"het_bev_txt_{honap_str}_{i}"] = _formaz_egesz(hetek[i])
 
 def merleg_felho_mentes(honap_str):
     token, _ = github_adatok()
@@ -192,12 +236,11 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
 
         sub_c1, sub_c2 = st.columns([3, 2])
         with sub_c1:
-            kezi_kulfoldi_eur = st.number_input(
+            kezi_kulfoldi_eur = _tagolt_szam_input(
                 "További / kézi külföldi nettó számla (EUR):",
-                min_value=0.0,
-                value=float(st.session_state.get("merleg_kulfoldi_kezi_eur", 0.0)),
-                step=10.0,
-                key=f"kezi_kulf_eur_input_{valasztott_honap}"
+                float(st.session_state.get("merleg_kulfoldi_kezi_eur", 0.0)),
+                key=f"kezi_kulf_eur_txt_{valasztott_honap}",
+                tizedes=True
             )
         with sub_c2:
             ell_aktiv_eur = st.number_input(
@@ -212,16 +255,15 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         st.session_state["merleg_kulfoldi_kezi_eur"] = kezi_kulfoldi_eur
         st.session_state["merleg_kulfoldi_kezi_ft"] = kezi_kulfoldi_ft
         if kezi_kulfoldi_eur > 0:
-            st.caption(f"Átszámítva: **{kezi_kulfoldi_ft:,} Ft** ({kezi_kulfoldi_eur:,.2f} EUR × {ell_aktiv_eur:.2f} Ft)".replace(",", " "))
+            st.caption(f"Átszámítva: **{kezi_kulfoldi_ft:,} Ft** ({_formaz_tizedes(kezi_kulfoldi_eur)} EUR × {ell_aktiv_eur:.2f} Ft)".replace(",", " "))
 
         osszes_kulfoldi_netto = felho_kulfoldi_ft + kezi_kulfoldi_ft
 
-        kezi_magyar_brutto = st.number_input(
+        kezi_magyar_brutto = _tagolt_szam_input(
             "Kézi / még várható magyar bruttó költség (27% ÁFÁ-s, Ft):",
-            min_value=0,
-            value=int(st.session_state.get("merleg_magyar_kezi_brutto_ft", 0)),
-            step=1000,
-            key=f"kezi_magyar_brutto_input_{valasztott_honap}"
+            int(st.session_state.get("merleg_magyar_kezi_brutto_ft", 0)),
+            key=f"kezi_magyar_brutto_txt_{valasztott_honap}",
+            tizedes=False
         )
         st.session_state["merleg_magyar_kezi_brutto_ft"] = kezi_magyar_brutto
         kezi_magyar_netto = int(round(kezi_magyar_brutto / 1.27))
@@ -237,12 +279,11 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         w_cols = st.columns(5)
         for i in range(5):
             with w_cols[i]:
-                val = st.number_input(
+                val = _tagolt_szam_input(
                     f"{i+1}. hét (Ft)",
-                    min_value=0,
-                    value=int(hetek_alap[i]),
-                    step=1000,
-                    key=f"het_bev_{valasztott_honap}_{i}"
+                    int(hetek_alap[i]),
+                    key=f"het_bev_txt_{valasztott_honap}_{i}",
+                    tizedes=False
                 )
                 uj_hetek.append(val)
         st.session_state["merleg_hetek"] = uj_hetek
