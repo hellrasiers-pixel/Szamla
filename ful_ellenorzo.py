@@ -330,7 +330,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                 tizedes=True
             )
         with sub_c2:
-            ell_aktiv_eur = st.number_input(
+            ell_aktiv_eur = _tagolt_szam_input(
                 "Alkalmazott EUR árfolyam (Ft):",
                 oldalsav_eur,
                 key=f"ell_eur_txt_{valasztott_honap}",
