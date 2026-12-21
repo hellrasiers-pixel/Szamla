@@ -151,8 +151,7 @@ defaults = {
     "ellenorzo_bejovo_df": None, "ellenorzo_kimeno_df": None, "pipalt_szamlak": {},
     "keszlet_kulfoldi_netto_ft": 0, "merleg_hetek": [0, 0, 0, 0, 0],
     "merleg_kulfoldi_kezi_ft": 0, "merleg_kulfoldi_kezi_eur": 0.0,
-    "merleg_magyar_kezi_brutto_ft": 0,
-    "eur_frissites_verzio": 0
+    "merleg_magyar_kezi_brutto_ft": 0
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -176,9 +175,12 @@ with st.sidebar:
     alap_fx = arfolyamok["FX"] if arfolyamok["FX"] else 378.0
     if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
         leker_cib_arfolyamok.clear()
-        st.session_state["eur_frissites_verzio"] = st.session_state.get("eur_frissites_verzio", 0) + 1
-        for k in ["ron_arfolyam_input", "eur_arfolyam_input", "fo_eur_input", "kalk_sajat_eur", "utolso_oldalsav_eur", "ell_eur_input", "editor_alap_df", "editor_alap_kulcs"]:
-            st.session_state.pop(k, None)
+        st.session_state.pop("ron_arfolyam_input", None)
+        st.session_state.pop("eur_arfolyam_input", None)
+        st.session_state.pop("kalk_sajat_eur", None)
+        st.session_state.pop("utolso_oldalsav_eur", None)
+        st.session_state.pop("editor_alap_df", None)
+        st.session_state.pop("editor_alap_kulcs", None)
         st.rerun()
 
     biztos_eur = max(250.0, min(1000.0, float(alap_fx)))
