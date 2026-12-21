@@ -332,10 +332,9 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         with sub_c2:
             ell_aktiv_eur = st.number_input(
                 "Alkalmazott EUR árfolyam (Ft):",
-                min_value=100.0,
-                max_value=1000.0,
-                step=0.5,
-                key="ell_eur_input"
+                oldalsav_eur,
+                key=f"ell_eur_txt_{valasztott_honap}",
+                tizedes=True
             )
 
         kezi_kulfoldi_ft = int(round(kezi_kulfoldi_eur * ell_aktiv_eur))
