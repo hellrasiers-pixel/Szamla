@@ -117,7 +117,6 @@ def leker_cib_arfolyamok():
         except Exception:
             pass
 
-    # Tartalék: EKB hivatalos napi árfolyam + 3,1% CIB devizafelár (és RON árfolyam)
     try:
         ekb_url = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
         req_ekb = urllib.request.Request(ekb_url, headers=fejlecek)
@@ -131,10 +130,8 @@ def leker_cib_arfolyamok():
             if not eredmeny["FX"]:
                 eredmeny["FX"] = round(ratak["HUF"] * 1.031, 2)
                 eredmeny["forras"] = "EKB közép + 3,1% (CIB becsült)"
-
             if "RON" in ratak and ratak["RON"] > 0:
                 eredmeny["RON"] = round((ratak["HUF"] / ratak["RON"]) * 0.9755, 2)
-
     except Exception:
         pass
 
@@ -142,19 +139,18 @@ def leker_cib_arfolyamok():
         eredmeny["idopont"] = datetime.now().strftime("%Y.%m.%d. %H:%M")
     return eredmeny
 
-
-# === SESSION STATE INICIALIZÁLÁS ===
 defaults = {
     "tetelek": [], "feldolgozott_fajlok": set(), "transport_eur_osszeg": 0.0,
     "szkt_ft": 0, "banki_dij_ft": 0, "korabbi_kategoria_df": None,
     "hianyzik_transport": False,
     "foto_uploader_key": 0, "keszlet_beszerzes_df": None, "keszlet_eladas_df": None,
-    "ellenorzo_bejovo_df": None, "ellenorzo_kimeno_df": None, "pipalt_szamlak": {}
+    "ellenorzo_bejovo_df": None, "ellenorzo_kimeno_df": None, "pipalt_szamlak": {},
+    "keszlet_kulfoldi_netto_ft": 0, "merleg_hetek": [0, 0, 0, 0, 0], "merleg_kulfoldi_kezi_ft": 0
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
-        
+
 if not st.session_state.get("github_pipalt_betoltve", False):
     from kategoria_seged import github_adatok, github_pipalt_betoltes
     token, _ = github_adatok()
@@ -200,7 +196,6 @@ with st.sidebar:
         min_value=0.0, max_value=20.0, value=1.50, step=0.10,
         key="havi_fix_szazalek_input"
     )
-
 
     szotar_oldalsav_ui()
 

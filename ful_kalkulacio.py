@@ -14,7 +14,7 @@ def tisztit_termeknev(nev):
     if not nev:
         return ""
     s = str(nev).strip()
-    s = re.sub(r"06[,\.]?0[1-4](?:[,\.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
+    s = re.sub(r"06[,.]?0[1-4](?:[,.\s]?\d{2,6})*[\s\-:;/,]*", "", s)
     return " ".join(s.split()).strip(" -:/;,")
 
 def uj_lista_inditasa():
@@ -186,9 +186,9 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                             img_bytes = list()
                             for kep in uj_kepek:
                                 img = ImageOps.exif_transpose(Image.open(kep)).convert("RGB")
-                                img.thumbnail((1400, 1400))
+                                img.thumbnail((1150, 1150))
                                 buf = io.BytesIO()
-                                img.save(buf, format="JPEG", quality=82)
+                                img.save(buf, format="JPEG", quality=78)
                                 img_bytes.append(buf.getvalue())
                             adatok = json.loads(re.sub(r"^```json\s*|\s*```$", "", ai_szamla_beolvasas(img_bytes, api_key).strip()), strict=False)
                             if isinstance(adatok, dict):
@@ -467,6 +467,14 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 if st.session_state["keszlet_beszerzes_df"] is not None:
                     uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
                 st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
+
+                # Új külföldi nettó beszerzési érték hozzáadása a havi mérleghez (fuvardíjjal együtt)
+                uj_kulfoldi_ft = int(round(sum(
+                    float(t.get("Egység (Box)", 1)) * float(t.get("Db / Egység", 1)) * float(t.get("Alapár", 0)) * float(t.get("EUR szorzó", 1))
+                    for t in uj_tetelek if float(t.get("EUR szorzó", 1)) > 1.0
+                ) + (osszes_tr_eur * aktiv_eur)))
+                st.session_state["keszlet_kulfoldi_netto_ft"] = st.session_state.get("keszlet_kulfoldi_netto_ft", 0) + uj_kulfoldi_ft
+
                 keszlet_felho_mentes(akt_honap)
 
                 szamlaszamok = {str(s).strip() for s in szerkesztett_df.get("Számlaszám", []) if pd.notna(s) and str(s).strip()}
@@ -477,7 +485,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                     github_pipalt_mentes(st.session_state["pipalt_szamlak"])
                     st.toast(f"☑️ {len(szamlaszamok)} db számla automatikusan kipipálva az Ellenőrzőben!")
 
-                st.success(f"✅ Sikeresen hozzáadva a(z) {akt_honap} havi készlethez!")
+                st.success(f"✅ Sikeresen hozzáadva a(z) {akt_honap} havi készlethez (külföldi nettó: +{uj_kulfoldi_ft:,} Ft)!".replace(",", " "))
 
         megjelenit_viber_blokk(szerkesztett_df)
     else:

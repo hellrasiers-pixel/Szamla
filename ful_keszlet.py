@@ -19,6 +19,7 @@ def keszlet_felho_mentes(honap_str):
     adat = {
         "beszerzes": df_b.to_dict("records") if df_b is not None else list(),
         "eladas": df_e.to_dict("records") if df_e is not None else list(),
+        "kulfoldi_netto_ft": int(st.session_state.get("keszlet_kulfoldi_netto_ft", 0)),
         "frissitve": datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
     }
     github_json_mentes(havi_fajlnev(honap_str), adat, f"Havi keszlet frissitese ({honap_str})")
@@ -32,10 +33,12 @@ def keszlet_felho_betoltes(honap_str):
     elad_rec = adat.get("eladas", list())
     st.session_state["keszlet_beszerzes_df"] = pd.DataFrame(besz_rec) if besz_rec else None
     st.session_state["keszlet_eladas_df"] = pd.DataFrame(elad_rec) if elad_rec else None
+    st.session_state["keszlet_kulfoldi_netto_ft"] = int(adat.get("kulfoldi_netto_ft", 0))
     st.session_state["keszlet_betoltott_honap"] = honap_str
 
 def torol_keszlet_besz():
     st.session_state["keszlet_beszerzes_df"] = None
+    st.session_state["keszlet_kulfoldi_netto_ft"] = 0
     st.session_state["keszlet_besz_hash"] = None
     st.session_state["keszlet_besz_key"] = st.session_state.get("keszlet_besz_key", 0) + 1
     honap = st.session_state.get("keszlet_honap_sel")
@@ -96,6 +99,7 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
             uj_besz_hash = tuple((f.name, f.size) for f in besz_fajlok)
             if st.session_state.get("keszlet_besz_hash") != uj_besz_hash:
                 besz_lista = list()
+                uj_kulfoldi_osszeg = 0
                 for bf in besz_fajlok:
                     try:
                         raw = bf.getvalue()
@@ -119,6 +123,15 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
                                                 st.session_state["pipalt_szamlak"][sz] = True
                                             github_pipalt_mentes(st.session_state["pipalt_szamlak"])
                                             st.toast(f"☑️ {len(talalt_szamok)} db számla kipipálva az Ellenőrzőben!")
+                                    # Külföldi nettó érték kiolvasása (ahol EUR szorzó > 1)
+                                    if "EUR szorzó" in df_kalk_lap.columns and "Alapár" in df_kalk_lap.columns:
+                                        for _, rk in df_kalk_lap.iterrows():
+                                            if str(rk.get("Box", "")).strip() == "SZKT":
+                                                continue
+                                            eur_sz = szamra_konvertal(rk.get("EUR szorzó", 1))
+                                            if eur_sz > 1.0:
+                                                db_k = szamra_konvertal(rk.get("Box", 1)) * szamra_konvertal(rk.get("Db/Box", 1))
+                                                uj_kulfoldi_osszeg += int(round(db_k * szamra_konvertal(rk.get("Alapár", 0)) * eur_sz))
                                 continue
 
                         df_t = tabla_beolvasas_biztosan(bf)
@@ -167,6 +180,7 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
                         df_uj = pd.concat([st.session_state["keszlet_beszerzes_df"], df_uj])
                     df_b_ossz = df_uj.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
                     st.session_state["keszlet_beszerzes_df"] = df_b_ossz
+                    st.session_state["keszlet_kulfoldi_netto_ft"] = st.session_state.get("keszlet_kulfoldi_netto_ft", 0) + uj_kulfoldi_osszeg
                     st.session_state["keszlet_besz_hash"] = uj_besz_hash
                     keszlet_felho_mentes(valasztott_honap)
                     st.toast("✅ Beszerzés hozzáadva és elmentve a felhőbe!")
@@ -219,7 +233,7 @@ def megjelenit_keszlet(KATEGORIA_SZOTAR, kategoria_felismeres, szamra_konvertal,
 
         df_b = st.session_state["keszlet_beszerzes_df"]
         df_e = st.session_state["keszlet_eladas_df"]
-        
+
     if df_b is not None or df_e is not None:
         st.divider()
         manualis_parosito_ui(KATEGORIA_SZOTAR, df_b, df_e, mentes_callback=lambda: keszlet_felho_mentes(valasztott_honap))

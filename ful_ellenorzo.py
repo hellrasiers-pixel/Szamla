@@ -1,6 +1,9 @@
 import re
 import streamlit as st
 import pandas as pd
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from kategoria_seged import github_adatok, github_json_betoltes, github_json_mentes
 
 TELJES_SZAVAK = {"shell", "mol", "omv", "nav"}
 RESZ_SZOVEGEK = ["magyar közút", "útdíj", "telekom", "mega-truck", "könyvel", "bank", "biztosít", "posta"]
@@ -12,6 +15,28 @@ def rezsi_szamla_e(kiallito):
     szavak = set(re.split(r"[^a-z0-9áéíóöőúüű]+", nev))
     return bool(szavak & TELJES_SZAVAK)
 
+def _merleg_fajlnev(honap_str):
+    return f"merleg_{honap_str.replace('-', '_')}.json"
+
+def merleg_felho_betoltes(honap_str):
+    adat, sha = github_json_betoltes(_merleg_fajlnev(honap_str))
+    if sha:
+        st.session_state[f"gh_sha_{_merleg_fajlnev(honap_str)}"] = sha
+    st.session_state["merleg_hetek"] = adat.get("hetek", [0, 0, 0, 0, 0])
+    st.session_state["merleg_kulfoldi_kezi_ft"] = int(adat.get("kulfoldi_kezi_ft", 0))
+    st.session_state["merleg_betoltott_honap"] = honap_str
+
+def merleg_felho_mentes(honap_str):
+    token, _ = github_adatok()
+    if not token:
+        return
+    adat = {
+        "hetek": st.session_state.get("merleg_hetek", [0, 0, 0, 0, 0]),
+        "kulfoldi_kezi_ft": int(st.session_state.get("merleg_kulfoldi_kezi_ft", 0)),
+        "frissitve": datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
+    }
+    github_json_mentes(_merleg_fajlnev(honap_str), adat, f"Havi merleg es bolti bevetel ({honap_str})")
+
 def torol_bejovo():
     st.session_state["ellenorzo_bejovo_df"] = None
     st.session_state["ell_bej_key"] = st.session_state.get("ell_bej_key", 0) + 1
@@ -21,20 +46,48 @@ def torol_kimeno():
     st.session_state["ell_kim_key"] = st.session_state.get("ell_kim_key", 0) + 1
 
 def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
-    st.subheader("🧾 Számlázz.hu Bejövő Számlák Ellenőrzője & Havi Mérleg")
-    st.caption("Szűri az útdíjat, telefont és üzemanyagot, és megjegyzi a pipáidat fülváltáskor is.")
+    st.subheader("🧾 Bejövő Számla Ellenőrző, Külföldi Költségek & Havi ÁFA Mérleg")
+    st.caption("Egyesíti a Számlázz.hu számlákat, a külföldi nettó beszerzéseket és a heti bolti bevételeket.")
 
     if "ell_bej_key" not in st.session_state:
         st.session_state["ell_bej_key"] = 0
     if "ell_kim_key" not in st.session_state:
         st.session_state["ell_kim_key"] = 0
 
+    most = datetime.now(ZoneInfo("Europe/Budapest"))
+    honap_opciok = []
+    ev, ho = most.year, most.month
+    for _ in range(12):
+        honap_opciok.append(f"{ev}-{ho:02d}")
+        ho -= 1
+        if ho == 0:
+            ho = 12
+            ev -= 1
+
+    hc1, hc2 = st.columns([2, 1])
+    with hc1:
+        valasztott_honap = st.selectbox("📅 Vizsgált hónap (ÁFA és mérleg időszak):", honap_opciok, key="ell_honap_sel")
+    with hc2:
+        st.write("")
+        st.write("")
+        if st.button("🔄 Havi mérleg és készlet betöltése felhőből", use_container_width=True):
+            st.session_state["merleg_betoltott_honap"] = None
+            st.session_state["keszlet_betoltott_honap"] = None
+            st.rerun()
+
+    token, _ = github_adatok()
+    if token and st.session_state.get("merleg_betoltott_honap") != valasztott_honap:
+        merleg_felho_betoltes(valasztott_honap)
+    if token and st.session_state.get("keszlet_betoltott_honap") != valasztott_honap:
+        from ful_keszlet import keszlet_felho_betoltes
+        keszlet_felho_betoltes(valasztott_honap)
+
     ec1, ec2 = st.columns(2)
 
     with ec1:
-        st.markdown("#### 1️⃣ Bejövő számlák listája")
+        st.markdown("#### 1️⃣ Magyar bejövő számlák (Számlázz.hu)")
         bejovo_f = st.file_uploader(
-            "Töltsd fel a Számlázz.hu Bejövő számlák exportját:",
+            "Számlázz.hu Bejövő számlák export:",
             type=["csv", "xls", "xlsx"],
             key=f"ell_bejovo_up_{st.session_state['ell_bej_key']}"
         )
@@ -57,7 +110,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                         if not szam or not kiall or "összesen" in szam.lower() or "összesen" in kiall.lower():
                             continue
                         brutto = szamra_konvertal(r[brutto_col]) if brutto_col else 0.0
-                        netto = szamra_konvertal(r[netto_col]) if netto_col else 0.0
+                        netto = szamra_konvertal(r[netto_col]) if netto_col else (brutto / 1.27)
                         datum = str(r[kelt_col]).strip() if kelt_col and pd.notna(r[kelt_col]) else ""
 
                         tisztitott_sorok.append({
@@ -74,13 +127,13 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                 st.error(f"Hiba a bejövő számlák beolvasásakor: {e}")
 
         if st.session_state["ellenorzo_bejovo_df"] is not None:
-            st.success("✅ Bejövő számlák betöltve!")
+            st.success("✅ Magyar bejövő számlák betöltve!")
             st.button("🗑️ Bejövő lista törlése", key="del_ell_bej", on_click=torol_bejovo)
 
     with ec2:
-        st.markdown("#### 2️⃣ Kimenő számlák (opcionális, a mérleghez)")
+        st.markdown("#### 2️⃣ Kimenő számlák (Számlázz.hu)")
         kimeno_f = st.file_uploader(
-            "Töltsd fel a Számlázz.hu Kimenő számlák exportját:",
+            "Számlázz.hu Kimenő számlák export:",
             type=["csv", "xls", "xlsx"],
             key=f"ell_kimeno_up_{st.session_state['ell_kim_key']}"
         )
@@ -88,40 +141,142 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
             try:
                 df_kim = tabla_beolvasas_biztosan(kimeno_f)
                 brutto_col = next((c for c in df_kim.columns if "bruttó" in c.lower() or "brutto" in c.lower()), None)
+                netto_col = next((c for c in df_kim.columns if "nettó" in c.lower() or "netto" in c.lower()), None)
                 szamlaszam_col = next((c for c in df_kim.columns if "számlaszám" in c.lower() or "szamlaszam" in c.lower()), None)
                 if not brutto_col:
                     st.error("Nem található 'Bruttó' oszlop a kimenő számlák fájlban.")
                 else:
                     osszes_brutto = 0.0
+                    osszes_netto = 0.0
                     for _, r in df_kim.iterrows():
                         if szamlaszam_col and (pd.isna(r[szamlaszam_col]) or not str(r[szamlaszam_col]).strip()):
                             continue
                         if any("összesen" in str(v).lower() for v in r.values if pd.notna(v)):
                             continue
-                        osszes_brutto += szamra_konvertal(r[brutto_col])
-                    st.session_state["ellenorzo_kimeno_df"] = int(round(osszes_brutto))
+                        b_val = szamra_konvertal(r[brutto_col])
+                        n_val = szamra_konvertal(r[netto_col]) if netto_col else (b_val / 1.27)
+                        osszes_brutto += b_val
+                        osszes_netto += n_val
+                    st.session_state["ellenorzo_kimeno_df"] = {
+                        "netto": int(round(osszes_netto)),
+                        "brutto": int(round(osszes_brutto))
+                    }
             except Exception as e:
                 st.error(f"Hiba a kimenő fájl beolvasásakor: {e}")
 
         if st.session_state["ellenorzo_kimeno_df"] is not None:
-            st.success(f"✅ Kimenő forgalom betöltve: {st.session_state['ellenorzo_kimeno_df']:,} Ft".replace(",", " "))
+            kim_adat = st.session_state["ellenorzo_kimeno_df"]
+            if isinstance(kim_adat, dict):
+                st.success(f"✅ Kimenő számlák: **{kim_adat['brutto']:,} Ft** (Nettó: {kim_adat['netto']:,} Ft)".replace(",", " "))
+            else:
+                st.success(f"✅ Kimenő számlák: **{int(kim_adat):,} Ft**".replace(",", " "))
             st.button("🗑️ Kimenő törlése", key="del_ell_kim", on_click=torol_kimeno)
 
-    if st.session_state["ellenorzo_bejovo_df"] is not None:
-        st.divider()
-        df_b_ell = st.session_state["ellenorzo_bejovo_df"]
+    st.divider()
+    st.markdown("#### 3️⃣ Külföldi nettó számlák & Heti bolti bruttó bevételek")
+    kc1, kc2 = st.columns(2)
+
+    with kc1:
+        st.markdown("**🌍 Külföldi nettó beszerzések (0% ÁFA, költség)**")
+        felho_kulfoldi_ft = int(st.session_state.get("keszlet_kulfoldi_netto_ft", 0))
+        st.info(f"☁️ Felhőből (Napi kalkulációból mentett) havi külföldi nettó: **{felho_kulfoldi_ft:,} Ft**".replace(",", " "))
+
+        kezi_kulfoldi = st.number_input(
+            "További / kézi külföldi nettó számla összege (Ft):",
+            min_value=0,
+            value=int(st.session_state.get("merleg_kulfoldi_kezi_ft", 0)),
+            step=1000,
+            key=f"kezi_kulf_input_{valasztott_honap}"
+        )
+        st.session_state["merleg_kulfoldi_kezi_ft"] = kezi_kulfoldi
+        osszes_kulfoldi_netto = felho_kulfoldi_ft + kezi_kulfoldi
+
+    with kc2:
+        st.markdown("**🏪 Heti bolti bruttó bevételek (27% ÁFÁ-s)**")
+        hetek_alap = st.session_state.get("merleg_hetek", [0, 0, 0, 0, 0])
+        if len(hetek_alap) < 5:
+            hetek_alap = list(hetek_alap) + [0] * (5 - len(hetek_alap))
+
+        uj_hetek = []
+        w_cols = st.columns(5)
+        for i in range(5):
+            with w_cols[i]:
+                val = st.number_input(
+                    f"{i+1}. hét (Ft)",
+                    min_value=0,
+                    value=int(hetek_alap[i]),
+                    step=1000,
+                    key=f"het_bev_{valasztott_honap}_{i}"
+                )
+                uj_hetek.append(val)
+        st.session_state["merleg_hetek"] = uj_hetek
+
+    if st.button("💾 Heti bolti bevételek és külföldi kézi összeg mentése felhőbe", use_container_width=True):
+        merleg_felho_mentes(valasztott_honap)
+        st.toast("✅ Havi mérleg adatok elmentve a felhőbe!")
+
+    st.divider()
+    st.subheader(f"📊 Teljes Havi Összesítő & Fizetendő ÁFA ({valasztott_honap})")
+
+    df_b_ell = st.session_state.get("ellenorzo_bejovo_df")
+    if df_b_ell is not None:
         noveny_df = df_b_ell[df_b_ell["Típus"] == "Növény beszállító"].copy()
-        noveny_df["Feldolgozva"] = noveny_df["Számlaszám"].map(lambda s: st.session_state["pipalt_szamlak"].get(s, False))
         rezsi_df = df_b_ell[df_b_ell["Típus"] != "Növény beszállító"].copy()
+        magyar_noveny_netto = int(noveny_df["Nettó (Ft)"].sum())
+        magyar_noveny_brutto = int(noveny_df["Bruttó (Ft)"].sum())
+        magyar_rezsi_netto = int(rezsi_df["Nettó (Ft)"].sum())
+        magyar_rezsi_brutto = int(rezsi_df["Bruttó (Ft)"].sum())
+    else:
+        noveny_df = pd.DataFrame()
+        rezsi_df = pd.DataFrame()
+        magyar_noveny_netto = magyar_noveny_brutto = 0
+        magyar_rezsi_netto = magyar_rezsi_brutto = 0
 
-        em1, em2, em3 = st.columns(3)
-        em1.metric("Növényszámlák", f"{len(noveny_df)} db ({noveny_df['Bruttó (Ft)'].sum():,} Ft)".replace(",", " "))
-        em2.metric("Rezsi / Útdíj / Fuvar", f"{len(rezsi_df)} db ({rezsi_df['Bruttó (Ft)'].sum():,} Ft)".replace(",", " "))
-        if st.session_state["ellenorzo_kimeno_df"] is not None:
-            egyenleg = st.session_state["ellenorzo_kimeno_df"] - df_b_ell["Bruttó (Ft)"].sum()
-            em3.metric("Kimenő - Bejövő egyenleg", f"{egyenleg:,} Ft".replace(",", " "))
+    magyar_bejovo_afa = (magyar_noveny_brutto - magyar_noveny_netto) + (magyar_rezsi_brutto - magyar_rezsi_netto)
 
-        st.markdown("#### 🌿 Pipálható Növényszámla Ellenőrzőlista")        
+    kim_adat = st.session_state.get("ellenorzo_kimeno_df")
+    if isinstance(kim_adat, dict):
+        kimeno_netto = kim_adat["netto"]
+        kimeno_brutto = kim_adat["brutto"]
+    elif kim_adat is not None:
+        kimeno_brutto = int(kim_adat)
+        kimeno_netto = int(round(kimeno_brutto / 1.27))
+    else:
+        kimeno_netto = kimeno_brutto = 0
+
+    bolti_brutto = int(sum(st.session_state.get("merleg_hetek", [0, 0, 0, 0, 0])))
+    bolti_netto = int(round(bolti_brutto / 1.27))
+
+    osszes_bevetel_netto = kimeno_netto + bolti_netto
+    osszes_bevetel_brutto = kimeno_brutto + bolti_brutto
+    fizetendo_kimeno_afa = osszes_bevetel_brutto - osszes_bevetel_netto
+
+    osszes_kiadas_netto = magyar_noveny_netto + magyar_rezsi_netto + osszes_kulfoldi_netto
+    osszes_kiadas_brutto = magyar_noveny_brutto + magyar_rezsi_brutto + osszes_kulfoldi_netto
+
+    egyenleg_afa = fizetendo_kimeno_afa - magyar_bejovo_afa
+    netto_eredmeny = osszes_bevetel_netto - osszes_kiadas_netto
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Összes Bevétel (Bruttó)", f"{osszes_bevetel_brutto:,} Ft".replace(",", " "), f"Nettó: {osszes_bevetel_netto:,} Ft".replace(",", " "))
+    m2.metric("Összes Kiadás (Nettó)", f"{osszes_kiadas_netto:,} Ft".replace(",", " "), f"Külföldi: {osszes_kulfoldi_netto:,} Ft".replace(",", " "))
+    m3.metric("Fizetendő ÁFA egyenleg", f"{egyenleg_afa:,} Ft".replace(",", " "), f"Fiz. ÁFA: {fizetendo_kimeno_afa:,} | Levonh.: {magyar_bejovo_afa:,}".replace(",", " "))
+    m4.metric("Nettó Havi Eredmény", f"{netto_eredmeny:,} Ft".replace(",", " "))
+
+    ossz_tabla = pd.DataFrame([
+        {"Tétel megnevezése": "➕ Számlázz.hu kimenő számlák", "Nettó (Ft)": kimeno_netto, "ÁFA (Ft)": kimeno_brutto - kimeno_netto, "Bruttó (Ft)": kimeno_brutto},
+        {"Tétel megnevezése": "➕ Bolti bruttó bevétel (1–5. hét)", "Nettó (Ft)": bolti_netto, "ÁFA (Ft)": bolti_brutto - bolti_netto, "Bruttó (Ft)": bolti_brutto},
+        {"Tétel megnevezése": "➖ Magyar növény beszállítók", "Nettó (Ft)": -magyar_noveny_netto, "ÁFA (Ft)": -(magyar_noveny_brutto - magyar_noveny_netto), "Bruttó (Ft)": -magyar_noveny_brutto},
+        {"Tétel megnevezése": "➖ Rezsi / Üzemanyag / Útdíj", "Nettó (Ft)": -magyar_rezsi_netto, "ÁFA (Ft)": -(magyar_rezsi_brutto - magyar_rezsi_netto), "Bruttó (Ft)": -magyar_rezsi_brutto},
+        {"Tétel megnevezése": "➖ Külföldi nettó számlák (0% ÁFA)", "Nettó (Ft)": -osszes_kulfoldi_netto, "ÁFA (Ft)": 0, "Bruttó (Ft)": -osszes_kulfoldi_netto},
+    ])
+    st.dataframe(ossz_tabla, use_container_width=True, hide_index=True)
+
+    if not noveny_df.empty:
+        st.divider()
+        st.markdown("#### 🌿 Pipálható Magyar Növényszámla Ellenőrzőlista")
+        noveny_df["Feldolgozva"] = noveny_df["Számlaszám"].map(lambda s: st.session_state["pipalt_szamlak"].get(s, False))
+
         szerk_ell = st.data_editor(
             noveny_df,
             use_container_width=True,
@@ -143,6 +298,6 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
 
         st.session_state["ellenorzo_bejovo_df"].loc[noveny_df.index, "Feldolgozva"] = szerk_ell["Feldolgozva"]
 
-        if len(rezsi_df) > 0:
-            with st.expander(f"⛽ Kiszűrt rezsi / üzemanyag / útdíj számlák megtekintése ({len(rezsi_df)} db)"):
-                st.dataframe(rezsi_df.drop(columns=["Feldolgozva"]), use_container_width=True, hide_index=True)
+    if len(rezsi_df) > 0:
+        with st.expander(f"⛽ Kiszűrt rezsi / üzemanyag / útdíj számlák megtekintése ({len(rezsi_df)} db)"):
+            st.dataframe(rezsi_df.drop(columns=["Feldolgozva"]), use_container_width=True, hide_index=True)
