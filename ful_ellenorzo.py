@@ -66,7 +66,6 @@ def merleg_felho_betoltes(honap_str):
     st.session_state["merleg_magyar_kezi_brutto_ft"] = int(adat.get("magyar_kezi_brutto_ft", 0))
     st.session_state["merleg_betoltott_honap"] = honap_str
 
-    # Frissítjük a beviteli mezők formázott megjelenését is a betöltött adatokkal
     st.session_state[f"kezi_kulf_eur_txt_{honap_str}"] = _formaz_tizedes(st.session_state["merleg_kulfoldi_kezi_eur"])
     st.session_state[f"kezi_magyar_brutto_txt_{honap_str}"] = _formaz_egesz(st.session_state["merleg_magyar_kezi_brutto_ft"])
     for i in range(5):
@@ -348,7 +347,15 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         {"Tétel megnevezése": "➖ Kézi / várható magyar költség (27% ÁFA)", "Nettó (Ft)": -kezi_magyar_netto, "ÁFA (Ft)": -kezi_magyar_afa, "Bruttó (Ft)": -kezi_magyar_brutto},
         {"Tétel megnevezése": "➖ Külföldi nettó számlák (0% ÁFA)", "Nettó (Ft)": -osszes_kulfoldi_netto, "ÁFA (Ft)": 0, "Bruttó (Ft)": -osszes_kulfoldi_netto},
     ])
-    st.dataframe(ossz_tabla, use_container_width=True, hide_index=True)
+    st.dataframe(
+        ossz_tabla.style.format({
+            "Nettó (Ft)": _formaz_egesz,
+            "ÁFA (Ft)": _formaz_egesz,
+            "Bruttó (Ft)": _formaz_egesz,
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
 
     if not noveny_df.empty:
         st.divider()
@@ -360,6 +367,10 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
             use_container_width=True,
             hide_index=True,
             disabled=["Dátum", "Számlaszám", "Kiállító", "Típus", "Nettó (Ft)", "Bruttó (Ft)"],
+            column_config={
+                "Nettó (Ft)": st.column_config.NumberColumn("Nettó (Ft)", format="localized"),
+                "Bruttó (Ft)": st.column_config.NumberColumn("Bruttó (Ft)", format="localized"),
+            },
             key="ell_editor"
         )
         valtozott_pipa = False
@@ -378,4 +389,11 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
 
     if len(rezsi_df) > 0:
         with st.expander(f"⛽ Kiszűrt rezsi / üzemanyag / útdíj számlák megtekintése ({len(rezsi_df)} db)"):
-            st.dataframe(rezsi_df.drop(columns=["Feldolgozva"]), use_container_width=True, hide_index=True)
+            st.dataframe(
+                rezsi_df.drop(columns=["Feldolgozva"]).style.format({
+                    "Nettó (Ft)": _formaz_egesz,
+                    "Bruttó (Ft)": _formaz_egesz,
+                }),
+                use_container_width=True,
+                hide_index=True
+            )
