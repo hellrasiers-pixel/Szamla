@@ -9,6 +9,10 @@ from PIL import Image, ImageOps
 from kalk_ai import ai_szamla_beolvasas
 from kalk_excel import general_kalkulacio_excel
 from kalk_viber import megjelenit_viber_blokk
+from arazas_seged import (
+    biztosit_arazas_memoria, mentes_arazas_memoria, ajanlott_szorzo,
+    kerekit_ar, tanul_tablazatbol, tanul_korabbi_excelbol
+)
 
 def tisztit_termeknev(nev):
     if not nev:
@@ -31,6 +35,8 @@ def uj_lista_inditasa():
         st.session_state.pop(k, None)
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek=0.60, havi_fix_szazalek=1.50):
+    biztosit_arazas_memoria()
+
     c_h1, c_h2 = st.columns([3, 1])
     with c_h1:
         st.subheader("1️⃣ Számlák és fájlok betöltése")
@@ -140,13 +146,15 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                         if "transport" in nev.lower():
                             st.session_state["transport_eur_osszeg"] += osszes_db * price
                             continue
+                        kat = kategoria_felismeres(nev)
+                        okos_szorzo = ajanlott_szorzo(nev, kat, 1.30)
                         st.session_state["tetelek"].append({
-                            "Terméknév": nev, "Kategória": kategoria_felismeres(nev),
+                            "Terméknév": nev, "Kategória": kat,
                             "Egység (Box)": int(num), "Db / Egység": int(pieces), "Összes db": osszes_db,
                             "Cserép": str(df_raw.iloc[i, idx_pot]).strip() if idx_pot is not None and pd.notna(df_raw.iloc[i, idx_pot]) else "",
                             "Hossz": szamra_konvertal(df_raw.iloc[i, idx_len]) if idx_len is not None else 0,
                             "Alapár": price, "EUR szorzó": eur_arfolyam, "ÁFA szorzó": 1.27,
-                            "Súlyozás": price, "Haszon szorzó": 1.30, "Fix eladási ár": 0,
+                            "Súlyozás": price, "Haszon szorzó": okos_szorzo, "Fix eladási ár": 0,
                             "Mar_kiszamolt": False,
                             "Számlaszám": ""
                         })
@@ -195,13 +203,15 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 adatok = [adatok]
                             for t in adatok:
                                 nev = tisztit_termeknev(t.get("termeknev", "Ismeretlen")) or "Ismeretlen"
+                                kat = kategoria_felismeres(nev)
+                                okos_szorzo = ajanlott_szorzo(nev, kat, 1.30)
                                 db = int(round(szamra_konvertal(t.get("mennyiseg", 1)))) or 1
                                 nyers_ar = szamra_konvertal(t.get("egysegar", t.get("egysegar_ft", 0)))
                                 penznem = str(t.get("penznem", "HUF")).strip().upper()
                                 eur_e = (penznem == "EUR")
                                 st.session_state["tetelek"].append({
                                     "Terméknév": nev,
-                                    "Kategória": kategoria_felismeres(nev),
+                                    "Kategória": kat,
                                     "Egység (Box)": db,
                                     "Db / Egység": 1,
                                     "Összes db": db,
@@ -211,7 +221,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                     "EUR szorzó": eur_arfolyam if eur_e else 1.0,
                                     "ÁFA szorzó": szamra_konvertal(t.get("afa_szorzo", 1.27)) or 1.0,
                                     "Súlyozás": nyers_ar if eur_e else 0.0,
-                                    "Haszon szorzó": 1.30,
+                                    "Haszon szorzó": okos_szorzo,
                                     "Fix eladási ár": 0,
                                     "Mar_kiszamolt": False,
                                     "Számlaszám": str(t.get("szamlaszam", "")).strip()
@@ -225,11 +235,60 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                         except Exception as e:
                             st.error(f"Hiba: {e}")
 
+    # === OKOS ÁRAZÁSI MEMÓRIA & BETANÍTÁS PANEL ===
+    mem = st.session_state.get("arazas_memoria", {"termekek": {}, "kategoriak": {}})
+    term_db = len(mem.get("termekek", {}))
+    kat_db = len(mem.get("kategoriak", {}))
+    with st.expander(f"🧠 Okos Árazási Memória & Betanítás ({term_db} tanult növény, {kat_db} kategória)"):
+        mc1, mc2 = st.columns(2)
+        with mc1:
+            st.markdown("**📚 Tanítás korábbi Excel fájlokból**")
+            tanito_fajlok = st.file_uploader(
+                "Tölts fel korábbi virag_kalkulacio_...xlsx fájlokat:",
+                type=["xlsx", "xls"],
+                accept_multiple_files=True,
+                key="arazas_tanito_up"
+            )
+            if tanito_fajlok and st.button("🚀 Megtanulás a feltöltött fájlokból", use_container_width=True):
+                osszes_tanult = 0
+                for tf in tanito_fajlok:
+                    try:
+                        osszes_tanult += tanul_korabbi_excelbol(tf, kategoria_felismeres, szamra_konvertal)
+                    except Exception as e:
+                        st.error(f"Hiba ({tf.name}): {e}")
+                st.success(f"✅ Kész! {osszes_tanult} tételből frissült az okos árazási memória a felhőben.")
+
+        with mc2:
+            st.markdown("**🎯 Kategória alapértelmezett szorzók szerkesztése**")
+            if mem.get("kategoriak"):
+                kat_lista = sorted(mem["kategoriak"].keys())
+                sel_kat = st.selectbox("Kategória:", kat_lista, key="mem_kat_sel")
+                uj_sz = st.number_input(
+                    "Szorzó (pl. 1.35 = +35%):",
+                    min_value=1.01, max_value=5.0,
+                    value=float(mem["kategoriak"][sel_kat]),
+                    step=0.05,
+                    key=f"mem_kat_val_{sel_kat}"
+                )
+                bc_m1, bc_m2 = st.columns(2)
+                with bc_m1:
+                    if st.button("💾 Szorzó mentése", use_container_width=True):
+                        st.session_state["arazas_memoria"]["kategoriak"][sel_kat] = round(float(uj_sz), 3)
+                        mentes_arazas_memoria()
+                        st.toast(f"✅ {sel_kat} szorzója mentve: {uj_sz:.2f}")
+                        st.rerun()
+                with bc_m2:
+                    if st.button("🗑️ Kategória törlése", use_container_width=True):
+                        st.session_state["arazas_memoria"]["kategoriak"].pop(sel_kat, None)
+                        mentes_arazas_memoria()
+                        st.rerun()
+            else:
+                st.info("Még nincs mentett kategória-szorzó. Amint letöltesz egy Excelt vagy tanítasz régi fájlokból, itt megjelennek!")
+
     if st.session_state["tetelek"]:
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
         with c1:
-            # Közvetlenül az oldalsávos eur_arfolyam értéket használjuk (így SOHA nincs két külön árfolyammező, ami elcsúszna!)
             aktiv_eur = float(eur_arfolyam)
             st.info(f"💱 Alkalmazott EUR árfolyam: **{aktiv_eur:.2f} Ft** *(módosítható a bal oldalsávon)*")
 
@@ -282,7 +341,28 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
 
         st.subheader("3️⃣ Összesített Lista & Árazás (Szerkeszthető)")
 
-        editor_kulcs = f"tetelek_editor_{len(st.session_state['tetelek'])}_{aktiv_eur}_{teljes_szkt}"
+        kc_ker1, kc_ker2 = st.columns([2, 1])
+        with kc_ker1:
+            kerekit_mod = st.radio(
+                "Eladási ár automatikus kerekítése (legközelebbi végződésre):",
+                ["50 Ft-ra", "100 Ft-ra", "Nincs kerekítés (1 Ft)"],
+                horizontal=True,
+                key="ar_kerekites_mod"
+            )
+        kerekit_lepes = 50 if kerekit_mod == "50 Ft-ra" else (100 if kerekit_mod == "100 Ft-ra" else 1)
+
+        with kc_ker2:
+            if st.button("🧠 Tanult szorzók alkalmazása a listára", use_container_width=True):
+                for t in st.session_state["tetelek"]:
+                    if not t.get("Mar_kiszamolt", False):
+                        t["Haszon szorzó"] = ajanlott_szorzo(t.get("Terméknév", ""), t.get("Kategória", ""), 1.30)
+                        t["Fix eladási ár"] = 0
+                st.session_state.pop("editor_alap_df", None)
+                st.session_state.pop("editor_alap_kulcs", None)
+                st.toast("✅ Tanult árrések alkalmazva az új tételekre!")
+                st.rerun()
+
+        editor_kulcs = f"tetelek_editor_{len(st.session_state['tetelek'])}_{aktiv_eur}_{teljes_szkt}_{kerekit_lepes}"
         if "editor_alap_df" not in st.session_state or st.session_state.get("editor_alap_kulcs") != editor_kulcs:
             df_uj = pd.DataFrame(st.session_state["tetelek"]).sort_values(by="Terméknév", key=lambda x: x.str.lower()).reset_index(drop=True)
             df_uj["Összes db"] = df_uj["Egység (Box)"].fillna(1) * df_uj["Db / Egység"].fillna(1)
@@ -295,7 +375,10 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 szall_egyseg = round((teljes_szkt / suly_osszeg) * suly) if (suly_osszeg > 0 and suly > 0) else 0
                 vegso_beker = beker_br + szall_egyseg
                 fix_ar = float(row["Fix eladási ár"] or 0)
-                eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * float(row["Haszon szorzó"] or 1.30))
+                if fix_ar > 0:
+                    eladasi = round(fix_ar)
+                else:
+                    eladasi = kerekit_ar(vegso_beker * float(row["Haszon szorzó"] or 1.30), kerekit_lepes)
                 beker_br_l.append(beker_br)
                 szall_l.append(szall_egyseg)
                 vegso_l.append(vegso_beker)
@@ -305,7 +388,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             df_uj["Bruttó ár (Ft)"] = beker_br_l
             df_uj["Szállítás/db (Ft)"] = szall_l
             df_uj["Bekerülési ár (Ft)"] = vegso_l
-            df_uj["Eladási ár (Ft)"] = eladasi
+            df_uj["Eladási ár (Ft)"] = elad_l
             df_uj["Össz. haszon (Ft)"] = haszon_l
             st.session_state["editor_alap_df"] = df_uj
             st.session_state["editor_alap_kulcs"] = editor_kulcs
@@ -347,7 +430,10 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             vegso_beker = beker_br + szall_egyseg
             fix_ar = szamra_konvertal(row.get("Fix eladási ár", 0))
             haszon_sz = szamra_konvertal(row.get("Haszon szorzó", 1.30)) or 1.30
-            eladasi = round(fix_ar) if fix_ar > 0 else round(vegso_beker * haszon_sz)
+            if fix_ar > 0:
+                eladasi = round(fix_ar)
+            else:
+                eladasi = kerekit_ar(vegso_beker * haszon_sz, kerekit_lepes)
             beker_br_l.append(beker_br)
             szall_l.append(szall_egyseg)
             vegso_l.append(vegso_beker)
@@ -448,7 +534,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         ma_str = ma_budapest.strftime("%Y_%m_%d")
         akt_honap = ma_budapest.strftime("%Y-%m")
 
-        bc1, bc2 = st.columns(2)
+        bc1, bc2, bc3 = st.columns(3)
         with bc1:
             st.download_button(
                 "📥 Kész Excel Letöltése (.xlsx)",
@@ -459,9 +545,16 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 use_container_width=True
             )
         with bc2:
+            if st.button("🧠 Aktuális árak megtanulása", use_container_width=True):
+                tanult = tanul_tablazatbol(szerkesztett_df, csak_ujak=False)
+                st.toast(f"🧠 {tanult} tétel árrése elmentve az okos árazási memóriába!")
+        with bc3:
             if st.button(f"☁️ Hozzáadás a havi készlethez ({akt_honap})", use_container_width=True):
                 from ful_keszlet import keszlet_felho_betoltes, keszlet_felho_mentes
                 keszlet_felho_betoltes(akt_honap)
+
+                # Automatikusan megtanulja az új tételek árazását is
+                tanul_tablazatbol(szerkesztett_df, csak_ujak=True)
 
                 uj_kulfoldi_ft = int(round(sum(
                     float(t.get("Egység (Box)", 1)) * float(t.get("Db / Egység", 1)) * float(t.get("Alapár", 0)) * float(t.get("EUR szorzó", 1))
