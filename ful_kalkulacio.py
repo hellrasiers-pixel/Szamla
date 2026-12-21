@@ -27,7 +27,7 @@ def uj_lista_inditasa():
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
     st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
-    for k in ["fo_eur_input", "kalk_sajat_eur", "utolso_oldalsav_eur", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df"]:
+    for k in ["fo_eur_input", "kalk_sajat_eur", "utolso_oldalsav_eur", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df", "editor_alap_kulcs"]:
         st.session_state.pop(k, None)
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek=0.60, havi_fix_szazalek=1.50):
@@ -229,19 +229,21 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
         with c1:
-            # Védelem: ha az oldalsáv változott, vagy ha a mentett árfolyam hibásan 100 körül ragadt, frissítjük
-            mentett_kalk_eur = float(st.session_state.get("kalk_sajat_eur", 0.0))
-            if st.session_state.get("utolso_oldalsav_eur") != float(eur_arfolyam) or mentett_kalk_eur <= 105.0:
+            verzio = st.session_state.get("eur_frissites_verzio", 0)
+            if st.session_state.get("utolso_oldalsav_eur") != float(eur_arfolyam):
                 st.session_state["kalk_sajat_eur"] = float(eur_arfolyam)
                 st.session_state["utolso_oldalsav_eur"] = float(eur_arfolyam)
+            elif "kalk_sajat_eur" not in st.session_state or float(st.session_state["kalk_sajat_eur"]) < 250.0:
+                st.session_state["kalk_sajat_eur"] = float(eur_arfolyam)
 
-            # Nem használunk key="fo_eur_input"-ot (ami fülváltáskor kiürül), hanem közvetlen value-val dolgozunk
+            # Dinamikus kulcs: frissítéskor új kulcsot kap, fülváltáskor pedig megőrzi a kalk_sajat_eur értéket
             aktiv_eur = st.number_input(
                 "Alkalmazott EUR árfolyam (Ft):",
-                min_value=100.0,
+                min_value=250.0,
                 max_value=1000.0,
                 value=float(st.session_state["kalk_sajat_eur"]),
-                step=0.5
+                step=0.5,
+                key=f"fo_eur_v_{verzio}_{float(eur_arfolyam)}"
             )
             st.session_state["kalk_sajat_eur"] = float(aktiv_eur)
 

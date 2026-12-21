@@ -130,8 +130,10 @@ def leker_cib_arfolyamok():
             if not eredmeny["FX"]:
                 eredmeny["FX"] = round(ratak["HUF"] * 1.031, 2)
                 eredmeny["forras"] = "EKB közép + 3,1% (CIB becsült)"
+
             if "RON" in ratak and ratak["RON"] > 0:
                 eredmeny["RON"] = round((ratak["HUF"] / ratak["RON"]) * 0.9755, 2)
+
     except Exception:
         pass
 
@@ -139,13 +141,18 @@ def leker_cib_arfolyamok():
         eredmeny["idopont"] = datetime.now().strftime("%Y.%m.%d. %H:%M")
     return eredmeny
 
+
+# === SESSION STATE INICIALIZÁLÁS ===
 defaults = {
     "tetelek": [], "feldolgozott_fajlok": set(), "transport_eur_osszeg": 0.0,
     "szkt_ft": 0, "banki_dij_ft": 0, "korabbi_kategoria_df": None,
     "hianyzik_transport": False,
     "foto_uploader_key": 0, "keszlet_beszerzes_df": None, "keszlet_eladas_df": None,
     "ellenorzo_bejovo_df": None, "ellenorzo_kimeno_df": None, "pipalt_szamlak": {},
-    "keszlet_kulfoldi_netto_ft": 0, "merleg_hetek": [0, 0, 0, 0, 0], "merleg_kulfoldi_kezi_ft": 0
+    "keszlet_kulfoldi_netto_ft": 0, "merleg_hetek": [0, 0, 0, 0, 0],
+    "merleg_kulfoldi_kezi_ft": 0, "merleg_kulfoldi_kezi_eur": 0.0,
+    "merleg_magyar_kezi_brutto_ft": 0,
+    "eur_frissites_verzio": 0
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -169,19 +176,19 @@ with st.sidebar:
     alap_fx = arfolyamok["FX"] if arfolyamok["FX"] else 378.0
     if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
         leker_cib_arfolyamok.clear()
-        st.session_state.pop("ron_arfolyam_input", None)
-        st.session_state.pop("eur_arfolyam_input", None)
-        st.session_state.pop("fo_eur_input", None)
+        st.session_state["eur_frissites_verzio"] = st.session_state.get("eur_frissites_verzio", 0) + 1
+        for k in ["ron_arfolyam_input", "eur_arfolyam_input", "fo_eur_input", "kalk_sajat_eur", "utolso_oldalsav_eur", "ell_eur_input", "editor_alap_df", "editor_alap_kulcs"]:
+            st.session_state.pop(k, None)
         st.rerun()
 
-    biztos_eur = max(100.0, min(1000.0, float(alap_fx)))
-    if "eur_arfolyam_input" not in st.session_state:
+    biztos_eur = max(250.0, min(1000.0, float(alap_fx)))
+    if "eur_arfolyam_input" not in st.session_state or float(st.session_state["eur_arfolyam_input"]) < 250.0:
         st.session_state["eur_arfolyam_input"] = biztos_eur
-    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, step=0.01, key="eur_arfolyam_input")
+    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=250.0, max_value=1000.0, step=0.01, key="eur_arfolyam_input")
 
     alap_ron = float(arfolyamok["RON"]) if arfolyamok.get("RON") else 76.0
     biztos_ron = max(10.0, min(200.0, alap_ron))
-    if "ron_arfolyam_input" not in st.session_state:
+    if "ron_arfolyam_input" not in st.session_state or float(st.session_state["ron_arfolyam_input"]) < 10.0:
         st.session_state["ron_arfolyam_input"] = biztos_ron
     ron_arfolyam = st.number_input("1 RON (LEI) hány Ft? (HUF/RON):", min_value=10.0, max_value=200.0, step=0.01, key="ron_arfolyam_input")
     st.divider()
