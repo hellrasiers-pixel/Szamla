@@ -25,16 +25,18 @@ def _feldolgoz_egy_kep(kep_bytes, kulcs, modellek, prompt):
     ]
     utolso_hiba = "Ismeretlen hiba"
     for modell in modellek:
-        gen_config = {"responseMimeType": "application/json", "temperature": 0.1}
-        if "3." in modell or "4-" in modell:
-            gen_config["thinkingConfig"] = {"thinkingBudget": 256}
+        gen_config = {"responseMimeType": "application/json", "temperature": 0.0}
+        if "3.8" in modell or "4-" in modell:
+            gen_config["thinkingConfig"] = {"thinkingBudget": 1024}
+        elif "3.5" in modell:
+            gen_config["thinkingConfig"] = {"thinkingBudget": 512}
 
         payload_bytes = json.dumps({"contents": [{"parts": parts}], "generationConfig": gen_config}).encode("utf-8")
         api_url = f"{API_ALAP}/{modell}:generateContent"
 
         try:
             req = urllib.request.Request(api_url, data=payload_bytes, headers={"Content-Type": "application/json", "x-goog-api-key": kulcs})
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=25) as resp:
                 res_json = json.loads(resp.read().decode("utf-8"))
                 nyers = res_json["candidates"][0]["content"]["parts"][0]["text"]
                 tiszta = re.sub(r"^```json\s*|\s*```$", "", nyers.strip())
@@ -51,19 +53,22 @@ def _feldolgoz_egy_kep(kep_bytes, kulcs, modellek, prompt):
 
 def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
     kulcs = api_kulcs.strip()
-    modellek = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"]
+    modellek = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]
     prompt = """
-    Elemezd a csatolt virág/növény számlát vagy kézzel írott jegyzetet!
-    Nyerd ki belőle az ÖSSZES növény- vagy terméktételt egyetlen JSON tömbbe.
+    Olvasd le SZÓRÓL SZÓRA és SZÁMRÓL SZÁMRA a csatolt virág/növény számlán vagy kézzel írott listán szereplő tételeket!
+    Szigorúan tilos bármilyen tételt kitalálni, helyettesíteni vagy tippelni – kizárólag azt írd le, ami ténylegesen olvasható a képen!
+
     Szabályok:
-    1. Ha a számlán százalékos kedvezmény van feltüntetve (pl. 15% kedvezmény vagy /1,1), már a kedvezménnyel csökkentett egységárat add meg!
-    2. Állapítsd meg a pénznemet: ha a számla euróban (EUR / €) van kiállítva, a "penznem" legyen "EUR", egyébként "HUF".
-    3. Ha a számla nettó árakat tartalmaz (pl. magyar ÁFÁ-s számla vagy külföldi nettó számla), az afa_szorzo legyen 1.27, ha már bruttó végár vagy kézzel írott lista, akkor 1.0.
-    4. A szállítási / fuvardíj sorokat hagyd ki (vagy ne termékként vedd fel).
-    5. A vámtarifaszámokat (pl. 06,02, 06.02, 0602, 0603...) hagyd ki a terméknévből!
-    6. Olvasd ki a számla sorszámát / azonosítóját is (ha szerepel a képen, pl. "2026/12345" vagy "SZ-00123", különben legyen üres "").
-    Válaszolj KIZÁRÓLAG egy érvényes JSON tömbbel (lista), ilyen mezőkkel minden tételhez:
-    [{"termeknev": "Növény pontos neve", "mennyiseg": 10, "egysegar": 1500.0, "penznem": "HUF", "afa_szorzo": 1.27, "szamlaszam": "2026/12345"}]
+    1. A "termeknev" mezőbe pontosan a számlán szereplő növény/áru nevét írd (a vámtarifaszámokat, pl. 06,02, 06.02, 0602, 0603 hagyd ki).
+    2. A "mennyiseg" legyen a darabszám (egész szám).
+    3. Az "egysegar" legyen 1 darab egységára! Ha a számlán százalékos kedvezmény van feltüntetve (pl. 15% kedvezmény vagy /1,1), már a kedvezménnyel csökkentett 1 darabra jutó egységárat add meg (ne a sor végösszegét!).
+    4. Pénznem ("penznem"): ha a számlán EUR vagy € szerepel, legyen "EUR", egyébként "HUF".
+    5. ÁFA szorzó ("afa_szorzo"): ha a számla nettó egységárakat tartalmaz (pl. magyar 27%-os ÁFÁ-s számla vagy külföldi nettó számla), legyen 1.27; ha bruttó végáras vagy kézzel írott jegyzet, legyen 1.0.
+    6. A szállítási / fuvardíj / göngyöleg sorokat hagyd ki.
+    7. Olvasd ki a számla sorszámát ("szamlaszam", pl. "2026/12345"), ha nincs rajta, legyen üres "".
+
+    Válaszolj KIZÁRÓLAG egy érvényes JSON tömbbel:
+    [{"termeknev": "Pontos megnevezés a számláról", "mennyiseg": 10, "egysegar": 1500.0, "penznem": "HUF", "afa_szorzo": 1.27, "szamlaszam": ""}]
     """
 
     osszes = len(img_bytes_lista)
@@ -71,7 +76,7 @@ def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
     statusz_doboz = st.empty()
 
     for idx, kep_b in enumerate(img_bytes_lista, start=1):
-        statusz_doboz.info(f"🔍 {idx} / {osszes}. kép elemzése folyamatban...")
+        statusz_doboz.info(f"🔍 {idx} / {osszes}. kép pontos kiolvasása ({modellek[0]})...")
         tetelek = _feldolgoz_egy_kep(kep_b, kulcs, modellek, prompt)
         osszes_tetel.extend(tetelek)
         statusz_doboz.success(f"✅ {idx} / {osszes} kép kész ({len(osszes_tetel)} tétel kiolvasva)")
