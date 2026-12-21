@@ -1,437 +1,384 @@
-import json
+import re
 import urllib.parse
-import io
-import pandas as pd
-import streamlit as st
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import pandas as pd
+import streamlit as st
 from kategoria_seged import github_adatok, github_json_betoltes, github_json_mentes
 
 KINALAT_FAJL = "aktualis_kinalat.json"
 RENDELESEK_FAJL = "bejovo_rendelesek.json"
 
+
 def _szamra(val):
-    if val is None:
+    if val is None or (isinstance(val, float) and pd.isna(val)):
         return 0.0
     if isinstance(val, (int, float)):
-        return float(val) if pd.notna(val) else 0.0
+        return float(val)
     s = str(val).replace("\xa0", "").replace(" ", "").replace("Ft", "").replace("LEI", "").replace("RON", "").replace(",", ".").strip()
-    try:
-        return float(s)
-    except Exception:
-        return 0.0
+    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    return float(m.group(0)) if m else 0.0
 
-def _tiszta_nev(t):
-    for k in ["nev", "Terméknév", "Termeknev", "Név", "Nev", "Megnevezés", "Megnevezes"]:
-        v = t.get(k)
-        if v is not None and str(v).strip() and str(v).strip().lower() not in ("tétel", "tetel", "none", "nan"):
+
+def _nev_kiolvas(item):
+    if not isinstance(item, dict):
+        return "Ismeretlen növény"
+    for k in ["nev", "Terméknév", "Termeknev", "Megnevezés", "Megnevezes", "Név", "Nev", "name", "title"]:
+        v = item.get(k)
+        if v and str(v).strip() and str(v).strip().lower() not in ("tétel", "tetel", "none", "nan", "ismeretlen növény"):
             return str(v).strip()
+    for k, v in item.items():
+        if k.lower() in ("kategoria", "kategória", "id", "index", "tipus", "típus"):
+            continue
+        if isinstance(v, str) and len(v.strip()) > 2 and not v.strip().replace(".", "").isdigit():
+            if v.strip().lower() not in ("tétel", "tetel", "ismeretlen növény"):
+                return v.strip()
     return "Ismeretlen növény"
 
-def _tiszta_kat(t):
-    for k in ["kategoria", "Kategória", "Kategoria"]:
-        v = t.get(k)
-        if v is not None and str(v).strip() and str(v).strip().lower() not in ("none", "nan"):
-            return str(v).strip()
-    return "Egyéb"
 
-def _tiszta_ar_huf(t):
-    for k in ["ar_huf", "eladasi_ar", "Eladási ár (Ft)", "Eladasi ar (Ft)", "Eladási ár", "Bruttó ár", "Ar", "ar"]:
-        v = _szamra(t.get(k))
-        if v > 0:
-            return int(round(v))
-    return 0
+def _ar_kiolvas(item, ron_arf=78.0):
+    if not isinstance(item, dict):
+        return 0, 0.0
+    ar_huf = 0.0
+    for k in ["ar_huf", "Eladási ár (Ft)", "Eladasi ar (Ft)", "eladasi_ar", "Eladási ár", "Bruttó ár", "Brutto ar", "ar", "price"]:
+        if k in item and _szamra(item[k]) > 0:
+            ar_huf = _szamra(item[k])
+            break
+    if ar_huf <= 0:
+        for k, v in item.items():
+            kl = k.lower()
+            if ("ar" in kl or "ár" in kl or "price" in kl) and "alap" not in kl and "beker" not in kl and "lei" not in kl and "ron" not in kl:
+                val = _szamra(v)
+                if val > 0:
+                    ar_huf = val
+                    break
 
-def _tiszta_ar_lei_0(t, ar_huf, ron_arf):
-    for k in ["ar_lei_0", "ar_lei", "Eladási ár (LEI)"]:
-        v = _szamra(t.get(k))
-        if v > 0:
-            return round(v, 2)
-    if ar_huf > 0 and ron_arf > 0:
+    ar_lei = 0.0
+    for k in ["ar_lei_0", "ar_lei", "Eladási ár (LEI)", "lei", "ron"]:
+        if k in item and _szamra(item[k]) > 0:
+            ar_lei = _szamra(item[k])
+            break
+    if ar_lei <= 0 and ar_huf > 0:
         netto_huf = ar_huf / 1.27
-        return round(netto_huf / ron_arf, 2)
-    return 0.0
+        ar_lei = round(netto_huf / max(ron_arf, 1.0), 2)
+
+    return int(round(ar_huf)), float(round(ar_lei, 2))
+
+
+def kinalat_betoltese():
+    adat, _ = github_json_betoltes(KINALAT_FAJL)
+    if not isinstance(adat, dict):
+        return {"tetelek": [], "ron_arfolyam": 78.0, "frissitve": ""}
+    tetelek = adat.get("tetelek") or adat.get("items") or adat.get("lista") or []
+    ron_arf = _szamra(adat.get("ron_arfolyam") or 78.0) or 78.0
+    tisztitott = []
+    for idx, t in enumerate(tetelek):
+        nev = _nev_kiolvas(t)
+        ar_huf, ar_lei = _ar_kiolvas(t, ron_arf)
+        kat = str(t.get("kategoria") or t.get("Kategória") or "Egyéb").strip() if isinstance(t, dict) else "Egyéb"
+        tisztitott.append({
+            "id": f"tetel_{idx}",
+            "nev": nev,
+            "kategoria": kat if kat else "Egyéb",
+            "ar_huf": ar_huf,
+            "ar_lei_0": ar_lei
+        })
+    return {
+        "tetelek": tisztitott,
+        "ron_arfolyam": ron_arf,
+        "frissitve": adat.get("frissitve", "")
+    }
+
+
+def rendelesek_betoltese():
+    adat, sha = github_json_betoltes(RENDELESEK_FAJL)
+    if sha:
+        st.session_state[f"gh_sha_{RENDELESEK_FAJL}"] = sha
+    if isinstance(adat, dict):
+        return adat.get("rendelesek", [])
+    return []
+
+
+def rendelesek_mentese(lista, uzenet="Vevői rendelés mentése"):
+    adat = {
+        "rendelesek": lista,
+        "frissitve": datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
+    }
+    return github_json_mentes(RENDELESEK_FAJL, adat, uzenet)
+
 
 def megjelenit_vevoi_oldal():
     st.markdown("""
         <style>
-        .block-container { padding-top: 0.8rem; padding-left: 0.6rem; padding-right: 0.6rem; max-width: 720px; }
+        .block-container { padding-top: 1rem !important; padding-left: 0.6rem !important; padding-right: 0.6rem !important; max-width: 720px !important; }
+        [data-testid="stSidebar"] { display: none !important; }
         </style>
     """, unsafe_allow_html=True)
 
-    nyelv = st.radio(
-        "Nyelv / Language:",
-        ["🇭🇺 Magyar (Bruttó Ft)", "🇪🇺 / 🇷🇴 EU / Román (0% VAT - LEI)"],
-        horizontal=True,
-        label_visibility="collapsed"
-    )
-    eu_mod = "EU" in nyelv
+    c_lang1, c_lang2 = st.columns(2)
+    if "vevo_lang" not in st.session_state:
+        st.session_state["vevo_lang"] = "HU"
+    with c_lang1:
+        if st.button("🇭🇺 Magyar (Bruttó Ft)", use_container_width=True, type="primary" if st.session_state["vevo_lang"] == "HU" else "secondary"):
+            st.session_state["vevo_lang"] = "HU"
+            st.rerun()
+    with c_lang2:
+        if st.button("🇪🇺 / 🇷🇴 EU / RO (0% VAT LEI)", use_container_width=True, type="primary" if st.session_state["vevo_lang"] == "EU" else "secondary"):
+            st.session_state["vevo_lang"] = "EU"
+            st.rerun()
 
-    if "vevoi_kinalat_cache" not in st.session_state or st.button("🔄 Lista frissítése / Refresh", use_container_width=True):
-        adat, _ = github_json_betoltes(KINALAT_FAJL)
-        st.session_state["vevoi_kinalat_cache"] = adat if isinstance(adat, dict) else {}
+    hu = st.session_state["vevo_lang"] == "HU"
+    st.title("🌸 Napi Kínálat & Rendelés" if hu else "🌸 Daily Offer & Order")
 
-    kinalat_adat = st.session_state.get("vevoi_kinalat_cache", {})
-    nyers_tetelek = kinalat_adat.get("tetelek", [])
-    frissitve = kinalat_adat.get("frissitve", "")
-    ron_arf = _szamra(kinalat_adat.get("ron_arfolyam", 80.0))
-    if ron_arf <= 0:
-        ron_arf = 80.0
+    kinalat = kinalat_betoltese()
+    tetelek = kinalat["tetelek"]
 
-    if eu_mod:
-        st.title("🌿 Flower Order / Pre-order")
-        if frissitve:
-            st.caption(f"Updated: {frissitve} | Prices: 0% VAT (EU) in LEI")
-    else:
-        st.title("🌿 Virág Rendelés & Előrendelés")
-        if frissitve:
-            st.caption(f"Frissítve: {frissitve} | Árak: Bruttó Ft")
-
-    if not nyers_tetelek:
-        st.warning("Jelenleg nincs feltöltött kínálat. / No active offer available right now.")
+    if not tetelek:
+        st.warning("Jelenleg nincs feltöltött aktív kínálat. Kérjük, nézz vissza később!" if hu else "No active offer uploaded yet. Please check back later!")
         return
 
-    if "vevoi_kosar" not in st.session_state:
-        st.session_state["vevoi_kosar"] = {}
-    if "vevoi_extra_tetelek" not in st.session_state:
-        st.session_state["vevoi_extra_tetelek"] = []
-    if "vevoi_aktiv_kat" not in st.session_state:
-        st.session_state["vevoi_aktiv_kat"] = "Összes"
+    if kinalat["frissitve"]:
+        st.caption(f"Frissítve: {kinalat['frissitve']}" if hu else f"Updated: {kinalat['frissitve']}")
 
-    feldolgozott = []
-    kategoriak = ["Összes"]
-    for idx, t in enumerate(nyers_tetelek):
-        nev = _tiszta_nev(t)
-        kat = _tiszta_kat(t)
-        ar_huf = _tiszta_ar_huf(t)
-        ar_lei = _tiszta_ar_lei_0(t, ar_huf, ron_arf)
-        tid = str(t.get("id", f"item_{idx}_{nev}"))
-        if kat not in kategoriak:
-            kategoriak.append(kat)
-        feldolgozott.append({
-            "id": tid,
-            "nev": nev,
-            "kat": kat,
-            "ar_huf": ar_huf,
-            "ar_lei": ar_lei
-        })
+    if "vevo_kosar" not in st.session_state:
+        st.session_state["vevo_kosar"] = {}
+    if "vevo_egyedi" not in st.session_state:
+        st.session_state["vevo_egyedi"] = []
 
-    # Kosár összegzése a felső fix blokkhoz
-    kosar = st.session_state["vevoi_kosar"]
-    extra_lista = st.session_state["vevoi_extra_tetelek"]
-    osszes_db = sum(int(v) for v in kosar.values() if int(v) > 0) + sum(int(x.get("db", 0)) for x in extra_lista)
+    # Kiszámítjuk az élő végösszeget
+    osszes_db = 0
     osszes_ertek = 0.0
-    for item in feldolgozott:
-        db = int(kosar.get(item["id"], 0))
+    kivalasztott_sorok = []
+
+    for t in tetelek:
+        db = int(st.session_state["vevo_kosar"].get(t["id"], 0))
         if db > 0:
-            osszes_ertek += db * (item["ar_lei"] if eu_mod else item["ar_huf"])
+            ar = t["ar_huf"] if hu else t["ar_lei_0"]
+            osszes_db += db
+            osszes_ertek += db * ar
+            kivalasztott_sorok.append({
+                "nev": t["nev"],
+                "db": db,
+                "egysegar": ar,
+                "osszeg": round(db * ar, 2),
+                "penznem": "Ft" if hu else "LEI"
+            })
 
-    # Felső gyors vezérlő és beküldő blokk (nincs görgetés)
+    for e in st.session_state["vevo_egyedi"]:
+        if e["db"] > 0:
+            osszes_db += e["db"]
+            kivalasztott_sorok.append({
+                "nev": f"[Egyedi] {e['nev']}",
+                "db": e["db"],
+                "egysegar": 0,
+                "osszeg": 0,
+                "penznem": "Ft" if hu else "LEI"
+            })
+
+    # Fix felső rendelés-leadó blokk
     with st.container(border=True):
-        c1, c2 = st.columns(2)
-        with c1:
-            vevo_nev = st.text_input(
-                "Name / Company *" if eu_mod else "Vevő neve / Cégnév *",
-                placeholder="Pl. Virágbolt Szeged" if not eu_mod else "E.g. Flower Shop Arad"
-            )
-        with c2:
-            megjegyzes = st.text_input(
-                "Note / Delivery time" if eu_mod else "Megjegyzés / Átvétel",
-                placeholder="Pl. Holnap reggel 7-re" if not eu_mod else "E.g. Tomorrow morning"
-            )
+        nc1, nc2 = st.columns(2)
+        with nc1:
+            vevo_nev = st.text_input("Név / Cégnév *" if hu else "Name / Company *", placeholder="Pl. Virágbolt Szeged" if hu else "E.g. Flower Shop")
+        with nc2:
+            vevo_megj = st.text_input("Megjegyzés / Szállítás" if hu else "Note / Delivery", placeholder="Pl. Holnap reggel 7-re" if hu else "E.g. Tomorrow 7 AM")
 
-        m1, m2 = st.columns([1, 1])
-        with m1:
-            if eu_mod:
-                st.metric("Selected", f"{osszes_db} pcs", f"{osszes_ertek:,.2f} LEI".replace(",", " "))
+        sc1, sc2 = st.columns([1.2, 1])
+        with sc1:
+            if hu:
+                st.markdown(f"**Összesen:** {osszes_db} db | **{int(round(osszes_ertek)):,} Ft**".replace(",", " "))
             else:
-                st.metric("Kiválasztva", f"{osszes_db} db", f"{int(round(osszes_ertek)):,} Ft".replace(",", " "))
-        with m2:
-            st.write("")
-            kuldes_gomb = st.button(
-                "🚀 Send Order" if eu_mod else "🚀 Rendelés leadása",
-                type="primary",
-                use_container_width=True
-            )
+                st.markdown(f"**Total:** {osszes_db} pcs | **{osszes_ertek:,.2f} LEI**".replace(",", " "))
+        with sc2:
+            kuldes_gomb = st.button("🚀 Rendelés leadása" if hu else "🚀 Submit Order", type="primary", use_container_width=True)
 
-    if kuldes_gomb:
-        if not vevo_nev.strip():
-            st.error("Please enter your name! / Kérlek add meg a neved!")
-        elif osszes_db <= 0:
-            st.error("Please select at least 1 item! / Kérlek válassz legalább 1 tételt!")
-        else:
-            rendelt_sorok = []
-            for item in feldolgozott:
-                db = int(kosar.get(item["id"], 0))
-                if db > 0:
-                    rendelt_sorok.append({
-                        "nev": item["nev"],
-                        "db": db,
-                        "ar_huf": item["ar_huf"],
-                        "ar_lei": item["ar_lei"],
-                        "egyedi": False
-                    })
-            for ex in extra_lista:
-                if int(ex.get("db", 0)) > 0:
-                    rendelt_sorok.append({
-                        "nev": f"[Egyedi] {ex['nev']}",
-                        "db": int(ex["db"]),
-                        "ar_huf": 0,
-                        "ar_lei": 0.0,
-                        "egyedi": True
-                    })
-
-            most_str = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
-            uj_rendeles = {
-                "id": f"ord_{int(datetime.now().timestamp())}",
-                "ido": most_str,
-                "vevo": vevo_nev.strip(),
-                "megjegyzes": megjegyzes.strip(),
-                "penznem": "LEI (0% VAT)" if eu_mod else "HUF (Bruttó)",
-                "osszes_db": osszes_db,
-                "osszes_ertek": round(osszes_ertek, 2) if eu_mod else int(round(osszes_ertek)),
-                "tetelek": rendelt_sorok,
-                "kesz": False
-            }
-
-            meglevo_adat, sha = github_json_betoltes(RENDELESEK_FAJL)
-            if not isinstance(meglevo_adat, dict):
-                meglevo_adat = {"rendelesek": []}
-            if sha:
-                st.session_state[f"gh_sha_{RENDELESEK_FAJL}"] = sha
-            meglevo_adat.setdefault("rendelesek", []).append(uj_rendeles)
-
-            if github_json_mentes(RENDELESEK_FAJL, meglevo_adat, f"Uj vevoi rendeles: {vevo_nev.strip()}"):
-                st.success("✅ Rendelés sikeresen rögzítve! / Order successfully sent!")
-                st.session_state["utolso_visszaigazolas"] = uj_rendeles
-                st.session_state["vevoi_kosar"] = {}
-                st.session_state["vevoi_extra_tetelek"] = []
-                st.rerun()
+        if kuldes_gomb:
+            if not vevo_nev.strip():
+                st.error("Kérjük, add meg a neved vagy céged nevét!" if hu else "Please enter your name or company!")
+            elif not kivalasztott_sorok:
+                st.error("Legalább 1 növényhez írj be darabszámot!" if hu else "Please enter quantity for at least 1 item!")
             else:
-                st.error("⚠️ Hiba a mentéskor, kérlek próbáld újra! / Save error, please try again.")
-
-    if "utolso_visszaigazolas" in st.session_state and st.session_state["utolso_visszaigazolas"]:
-        u = st.session_state["utolso_visszaigazolas"]
-        sorok_txt = [f"🌿 RENDELÉS - {u['vevo']} ({u['ido']})"]
-        if u.get("megjegyzes"):
-            sorok_txt.append(f"Megj.: {u['megjegyzes']}")
-        for s in u["tetelek"]:
-            sorok_txt.append(f"- {s['nev']}: {s['db']} db")
-        vissza_szoveg = "\n".join(sorok_txt)
-        st.info("📋 Rendelés összesítő (másold ki vagy küldd el Viberen):")
-        st.code(vissza_szoveg, language=None)
-        viber_url = f"viber://forward?text={urllib.parse.quote(vissza_szoveg[:800])}"
-        st.link_button("🟣 Küldés Viberen (mobil)", viber_url, use_container_width=True)
-
-    # Kereső (külön szövegmező) és gombos kategória-szűrő (nincs telefonos billentyűzet)
-    kereses = st.text_input(
-        "🔍 Search flower / Növény keresése:",
-        placeholder="Írd be a növény nevét..." if not eu_mod else "Type flower name..."
-    ).strip().lower()
-
-    if len(kategoriak) > 1:
-        st.caption("Kategória szűrő / Category:" if not eu_mod else "Category filter:")
-        kat_cols = st.columns(min(len(kategoriak), 4))
-        for i, k in enumerate(kategoriak):
-            with kat_cols[i % len(kat_cols)]:
-                aktiv = (st.session_state["vevoi_aktiv_kat"] == k)
-                if st.button(
-                    f"✓ {k}" if aktiv else k,
-                    key=f"kat_btn_{i}_{k}",
-                    type="primary" if aktiv else "secondary",
-                    use_container_width=True
-                ):
-                    st.session_state["vevoi_aktiv_kat"] = k
+                most_str = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
+                uj_rendeles = {
+                    "id": f"ord_{int(datetime.now().timestamp())}",
+                    "idopont": most_str,
+                    "vevo": vevo_nev.strip(),
+                    "megjegyzes": vevo_megj.strip(),
+                    "nyelv": "HU (Bruttó Ft)" if hu else "EU/RO (0% VAT LEI)",
+                    "penznem": "Ft" if hu else "LEI",
+                    "tetelek": kivalasztott_sorok,
+                    "osszes_db": osszes_db,
+                    "vegosszeg": int(round(osszes_ertek)) if hu else round(osszes_ertek, 2),
+                    "kesz": False
+                }
+                meglevo = rendelesek_betoltese()
+                meglevo.append(uj_rendeles)
+                if rendelesek_mentese(meglevo, f"Rendeles: {vevo_nev.strip()}"):
+                    st.session_state["utolso_rendeles_szoveg"] = _visszaigazolas_szoveg(uj_rendeles, hu)
+                    st.session_state["vevo_kosar"] = {}
+                    st.session_state["vevo_egyedi"] = []
                     st.rerun()
+                else:
+                    st.error("Hiba történt a mentéskor, próbáld újra!" if hu else "Error saving order, please retry!")
 
-    aktiv_kat = st.session_state["vevoi_aktiv_kat"]
-    szurt_lista = []
-    for item in feldolgozott:
-        if aktiv_kat != "Összes" and item["kat"] != aktiv_kat:
+    if st.session_state.get("utolso_rendeles_szoveg"):
+        st.success("✅ Rendelésed sikeresen rögzítettük!" if hu else "✅ Your order has been recorded!")
+        v_txt = st.session_state["utolso_rendeles_szoveg"]
+        st.code(v_txt, language=None)
+        rovid_txt = v_txt[:600]
+        viber_url = f"viber://forward?text={urllib.parse.quote(rovid_txt)}"
+        st.link_button("🟣 Küldés Viberen (mobil)" if hu else "🟣 Send via Viber (mobile)", viber_url, use_container_width=True)
+
+    # Kategória gombok (billentyűzet nélkül) + Kereső
+    kategoriak = ["Összes" if hu else "All"] + sorted(list({t["kategoria"] for t in tetelek}))
+    if "vevo_kat" not in st.session_state or st.session_state["vevo_kat"] not in kategoriak:
+        st.session_state["vevo_kat"] = kategoriak[0]
+
+    kat_cols = st.columns(min(len(kategoriak), 4))
+    for i, kat in enumerate(kategoriak):
+        with kat_cols[i % len(kat_cols)]:
+            if st.button(kat, key=f"vkat_{i}", use_container_width=True, type="primary" if st.session_state["vevo_kat"] == kat else "secondary"):
+                st.session_state["vevo_kat"] = kat
+                st.rerun()
+
+    kereses = st.text_input("🔍 Keresés növény nevére..." if hu else "🔍 Search plant name...", key="vevo_kereso").strip().lower()
+
+    szurt = []
+    for t in tetelek:
+        if st.session_state["vevo_kat"] != kategoriak[0] and t["kategoria"] != st.session_state["vevo_kat"]:
             continue
-        if kereses and kereses not in item["nev"].lower():
+        if kereses and kereses not in t["nev"].lower():
             continue
-        szurt_lista.append({
-            "_id": item["id"],
-            "Növény": item["nev"],
-            "Ár": item["ar_lei"] if eu_mod else item["ar_huf"],
-            "Db": int(kosar.get(item["id"], 0))
-        })
+        szurt.append(t)
 
-    if szurt_lista:
-        df_megj = pd.DataFrame(szurt_lista)
-        ar_felirat = "LEI (0%)" if eu_mod else "Ft"
-        ar_formatum = "%.2f LEI" if eu_mod else "%d Ft"
+    if szurt:
+        ar_oszlop_nev = "Ft" if hu else "LEI"
+        tabla_adat = []
+        for t in szurt:
+            tabla_adat.append({
+                "id": t["id"],
+                "Növény" if hu else "Plant": t["nev"],
+                ar_oszlop_nev: t["ar_huf"] if hu else t["ar_lei_0"],
+                "Db" if hu else "Pcs": int(st.session_state["vevo_kosar"].get(t["id"], 0))
+            })
+        df_tabla = pd.DataFrame(tabla_adat)
+        noveny_col = "Növény" if hu else "Plant"
+        db_col = "Db" if hu else "Pcs"
 
-        szerk_df = st.data_editor(
-            df_megj[["Növény", "Ár", "Db"]],
+        szerk = st.data_editor(
+            df_tabla,
             use_container_width=True,
             hide_index=True,
-            disabled=["Növény", "Ár"],
+            disabled=[noveny_col, ar_oszlop_nev],
+            column_order=[noveny_col, ar_oszlop_nev, db_col],
             column_config={
-                "Növény": st.column_config.TextColumn("Növény" if not eu_mod else "Flower", width="medium"),
-                "Ár": st.column_config.NumberColumn(ar_felirat, format=ar_formatum, width="small"),
-                "Db": st.column_config.NumberColumn("Db" if not eu_mod else "Pcs", min_value=0, max_value=9999, step=1, width="small")
+                noveny_col: st.column_config.TextColumn(noveny_col, width="medium"),
+                ar_oszlop_nev: st.column_config.NumberColumn(
+                    ar_oszlop_nev,
+                    width="small",
+                    format="%d Ft" if hu else "%.2f"
+                ),
+                db_col: st.column_config.NumberColumn(db_col, min_value=0, max_value=9999, step=1, width="small")
             },
-            key=f"vevoi_tabla_{aktiv_kat}_{kereses}_{nyelv}"
+            key=f"vevo_tabla_{st.session_state['vevo_lang']}_{st.session_state['vevo_kat']}_{kereses}"
         )
 
         valtozott = False
-        for idx_r, row_r in szerk_df.iterrows():
-            orig_id = szurt_lista[idx_r]["_id"]
-            uj_db = int(row_r["Db"]) if pd.notna(row_r["Db"]) else 0
-            if int(kosar.get(orig_id, 0)) != uj_db:
-                kosar[orig_id] = uj_db
+        for _, r in szerk.iterrows():
+            tid = r["id"]
+            uj_db = int(r[db_col]) if pd.notna(r[db_col]) else 0
+            if int(st.session_state["vevo_kosar"].get(tid, 0)) != uj_db:
+                st.session_state["vevo_kosar"][tid] = uj_db
                 valtozott = True
         if valtozott:
-            st.session_state["vevoi_kosar"] = kosar
             st.rerun()
-    else:
-        st.info("Nincs találat a szűrésre. / No matching flowers.")
 
-    # Egyedi / nem listás tétel hozzáadása
-    with st.expander("➕ Egyéb / Nem listás tétel hozzáadása (Előrendelés)"):
-        ec1, ec2, ec3 = st.columns([3, 1, 1])
+    with st.expander("➕ Egyéb / Nem listás növény hozzáadása" if hu else "➕ Add custom / unlisted item"):
+        ec1, ec2, ec3 = st.columns([2.2, 1, 1])
         with ec1:
-            ex_nev = st.text_input("Növény megnevezése:", key="ex_nev_in")
+            egyedi_nev = st.text_input("Növény neve" if hu else "Plant name", key="egyedi_nev_in")
         with ec2:
-            ex_db = st.number_input("Db:", min_value=1, value=1, step=1, key="ex_db_in")
+            egyedi_db = st.number_input("Db" if hu else "Pcs", min_value=1, value=1, step=1, key="egyedi_db_in")
         with ec3:
             st.write("")
             st.write("")
-            if st.button("Hozzáad", use_container_width=True):
-                if ex_nev.strip():
-                    st.session_state["vevoi_extra_tetelek"].append({"nev": ex_nev.strip(), "db": int(ex_db)})
+            if st.button("Hozzáad" if hu else "Add", use_container_width=True):
+                if egyedi_nev.strip():
+                    st.session_state["vevo_egyedi"].append({"nev": egyedi_nev.strip(), "db": int(egyedi_db)})
                     st.rerun()
 
-        if st.session_state["vevoi_extra_tetelek"]:
-            for idx_e, ex_item in enumerate(st.session_state["vevoi_extra_tetelek"]):
-                xc1, xc2 = st.columns([4, 1])
-                xc1.write(f"• **{ex_item['nev']}** — {ex_item['db']} db")
-                if xc2.button("🗑️", key=f"del_ex_{idx_e}"):
-                    st.session_state["vevoi_extra_tetelek"].pop(idx_e)
-                    st.rerun()
+
+def _visszaigazolas_szoveg(rendeles, hu=True):
+    sorok = [
+        f"🌸 RENDELÉS - {rendeles['vevo']} ({rendeles['idopont']})" if hu else f"🌸 ORDER - {rendeles['vevo']} ({rendeles['idopont']})"
+    ]
+    if rendeles.get("megjegyzes"):
+        sorok.append(f"Megjegyzés: {rendeles['megjegyzes']}" if hu else f"Note: {rendeles['megjegyzes']}")
+    sorok.append("-" * 24)
+    for t in rendeles["tetelek"]:
+        if t["egysegar"] > 0:
+            sorok.append(f"• {t['nev']}: {t['db']} db ({t['osszeg']} {t['penznem']})")
+        else:
+            sorok.append(f"• {t['nev']}: {t['db']} db")
+    sorok.append("-" * 24)
+    sorok.append(f"Összesen: {rendeles['osszes_db']} db | {rendeles['vegosszeg']} {rendeles['penznem']}" if hu else f"Total: {rendeles['osszes_db']} pcs | {rendeles['vegosszeg']} {rendeles['penznem']}")
+    return "\n".join(sorok)
 
 
 def megjelenit_beerkezett_rendelesek():
     st.subheader("🛒 Beérkezett Vevői Rendelések & Szedőlista")
 
-    bc1, bc2 = st.columns([1, 1])
-    with bc1:
+    c1, c2 = st.columns([1, 1])
+    with c1:
         if st.button("🔄 Rendelések frissítése felhőből", use_container_width=True):
-            st.session_state.pop("admin_rendelesek_cache", None)
             st.rerun()
-    with bc2:
-        if st.button("🗑️ Összes rendelés törlése (Nap vége)", use_container_width=True):
-            _, sha = github_json_betoltes(RENDELESEK_FAJL)
-            if sha:
-                st.session_state[f"gh_sha_{RENDELESEK_FAJL}"] = sha
-            github_json_mentes(RENDELESEK_FAJL, {"rendelesek": []}, "Rendelesek nullazasa")
-            st.session_state["admin_rendelesek_cache"] = {"rendelesek": []}
-            st.toast("✅ Rendelések törölve!")
+    with c2:
+        if st.button("🗑️ Összes beérkezett rendelés törlése", use_container_width=True):
+            rendelesek_mentese([], "Rendelesek torlese")
+            st.toast("🗑️ Rendelések törölve!")
             st.rerun()
 
-    if "admin_rendelesek_cache" not in st.session_state:
-        adat, sha = github_json_betoltes(RENDELESEK_FAJL)
-        if sha:
-            st.session_state[f"gh_sha_{RENDELESEK_FAJL}"] = sha
-        st.session_state["admin_rendelesek_cache"] = adat if isinstance(adat, dict) else {"rendelesek": []}
-
-    rendelesek = st.session_state["admin_rendelesek_cache"].get("rendelesek", [])
+    rendelesek = rendelesek_betoltese()
     if not rendelesek:
-        st.info("📭 Jelenleg nincs beérkezett rendelés a felhőben.")
+        st.info("Még nem érkezett be vevői rendelés.")
         return
 
-    # 1. Aktív Szedőlista (csak a még NEM kipipált rendelésekből)
-    st.markdown("### 📦 Aktív Szedőlista (Összekészítésre váró tételek)")
-    szedo_map = {}
-    nyitott_db = 0
+    # 1. Aktív szedőlista (csak a még NEM kipipált rendelésekből)
+    st.markdown("#### 📦 Aktív Szedőlista (Csak a még össze nem készített rendelések)")
+    szedo = {}
     for r in rendelesek:
         if r.get("kesz", False):
             continue
-        nyitott_db += 1
         for t in r.get("tetelek", []):
-            nev = t.get("nev", "Ismeretlen")
+            nev = t.get("nev", "Ismeretlen növény")
             db = int(t.get("db", 0))
-            ar_huf = int(t.get("ar_huf", 0))
-            if nev not in szedo_map:
-                szedo_map[nev] = {"Növény neve": nev, "Összesen (db)": 0, "Egységár (Ft)": ar_huf, "Összesen (Ft)": 0}
-            szedo_map[nev]["Összesen (db)"] += db
-            szedo_map[nev]["Összesen (Ft)"] += db * ar_huf
+            szedo[nev] = szedo.get(nev, 0) + db
 
-    if szedo_map:
-        df_szedo = pd.DataFrame(list(szedo_map.values())).sort_values(by="Növény neve")
+    if szedo:
+        df_szedo = pd.DataFrame([{"Növény": k, "Összesen (db)": v} for k, v in sorted(szedo.items())])
         st.dataframe(df_szedo, use_container_width=True, hide_index=True)
-
-        buf = io.BytesIO()
-        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-            df_szedo.to_excel(writer, index=False, sheet_name="Szedolista")
-            vevo_sorok = []
-            for r in rendelesek:
-                for t in r.get("tetelek", []):
-                    vevo_sorok.append({
-                        "Státusz": "Kész" if r.get("kesz") else "Nyitott",
-                        "Időpont": r.get("ido", ""),
-                        "Vevő": r.get("vevo", ""),
-                        "Megjegyzés": r.get("megjegyzes", ""),
-                        "Növény": t.get("nev", ""),
-                        "Db": int(t.get("db", 0)),
-                        "Egységár (Ft)": int(t.get("ar_huf", 0)),
-                        "Összeg (Ft)": int(t.get("db", 0)) * int(t.get("ar_huf", 0))
-                    })
-            if vevo_sorok:
-                pd.DataFrame(vevo_sorok).to_excel(writer, index=False, sheet_name="Vevonkenti_bontas")
-
-        st.download_button(
-            "📥 Rendelések letöltése Excelben (.xlsx)",
-            data=buf.getvalue(),
-            file_name=f"vevoi_rendelesek_{datetime.now(ZoneInfo('Europe/Budapest')).strftime('%Y_%m_%d')}.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True
-        )
     else:
         st.success("🎉 Minden beérkezett rendelés össze van készítve (kipipálva)!")
 
-    # 2. Vevőnkénti részletes bontás
     st.divider()
-    st.markdown(f"### 👤 Vevőnkénti részletes bontás ({len(rendelesek)} db rendelés)")
+    st.markdown("#### 👤 Vevőnkénti részletes bontás")
 
     valtozott_allapot = False
-    for idx, r in enumerate(reversed(rendelesek)):
-        eredeti_idx = len(rendelesek) - 1 - idx
-        kesz_e = bool(r.get("kesz", False))
-        ikon = "✅" if kesz_e else "⏳"
-        cim = f"{ikon} {r.get('vevo', 'Ismeretlen')} — {r.get('osszes_db', 0)} db ({r.get('osszes_ertek', 0)} {r.get('penznem', 'Ft')}) | {r.get('ido', '')}"
-
-        with st.expander(cim, expanded=not kesz_e):
+    for idx, r in enumerate(rendelesek):
+        statusz_ikon = "✅" if r.get("kesz", False) else "⏳"
+        cim = f"{statusz_ikon} {r.get('vevo', 'Vevő')} — {r.get('osszes_db', 0)} db | {r.get('vegosszeg', 0)} {r.get('penznem', 'Ft')} ({r.get('idopont', '')})"
+        with st.expander(cim, expanded=not r.get("kesz", False)):
             if r.get("megjegyzes"):
-                st.caption(f"📝 Megjegyzés: **{r['megjegyzes']}**")
-
-            uj_kesz = st.checkbox(
-                "✅ Összekészítve (levonás az aktív szedőlistából)",
-                value=kesz_e,
-                key=f"ord_chk_{r.get('id', eredeti_idx)}"
-            )
-            if uj_kesz != kesz_e:
-                rendelesek[eredeti_idx]["kesz"] = uj_kesz
+                st.caption(f"📝 Megjegyzés: {r['megjegyzes']}")
+            kesz_pipa = st.checkbox("✅ Összekészítve (levonás a szedőlistából)", value=bool(r.get("kesz", False)), key=f"ord_kesz_{r.get('id', idx)}")
+            if kesz_pipa != bool(r.get("kesz", False)):
+                rendelesek[idx]["kesz"] = kesz_pipa
                 valtozott_allapot = True
 
-            t_tabla = []
-            for t in r.get("tetelek", []):
-                db = int(t.get("db", 0))
-                ar_h = int(t.get("ar_huf", 0))
-                ar_l = float(t.get("ar_lei", 0.0))
-                t_tabla.append({
-                    "Növény neve": t.get("nev", ""),
-                    "Db": db,
-                    "Egységár (Ft)": ar_h,
-                    "Összeg (Ft)": db * ar_h,
-                    "Egységár (LEI)": ar_l
-                })
-            if t_tabla:
-                st.dataframe(pd.DataFrame(t_tabla), use_container_width=True, hide_index=True)
+            t_df = pd.DataFrame(r.get("tetelek", []))
+            if not t_df.empty:
+                st.dataframe(t_df, use_container_width=True, hide_index=True)
 
     if valtozott_allapot:
-        st.session_state["admin_rendelesek_cache"]["rendelesek"] = rendelesek
-        github_json_mentes(RENDELESEK_FAJL, {"rendelesek": rendelesek}, "Rendeles statusz frissitese")
+        rendelesek_mentese(rendelesek, "Rendeles statusz frissites")
         st.rerun()
