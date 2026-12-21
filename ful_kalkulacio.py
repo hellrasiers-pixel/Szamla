@@ -27,7 +27,7 @@ def uj_lista_inditasa():
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
     st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
-    for k in ["fo_eur_input", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df", "editor_alap_kulcs"]:
+    for k in ["fo_eur_input", "kalk_sajat_eur", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df"]:
         st.session_state.pop(k, None)
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek=0.60, havi_fix_szazalek=1.50):
@@ -188,7 +188,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                                 img = ImageOps.exif_transpose(Image.open(kep)).convert("RGB")
                                 img.thumbnail((1150, 1150))
                                 buf = io.BytesIO()
-                                img.save(buf, format="JPEG", quality=78)
+                                img.save(buf, format="JPEG", quality=75)
                                 img_bytes.append(buf.getvalue())
                             adatok = json.loads(re.sub(r"^```json\s*|\s*```$", "", ai_szamla_beolvasas(img_bytes, api_key).strip()), strict=False)
                             if isinstance(adatok, dict):
@@ -229,10 +229,25 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
         with c1:
+            # Ha az oldalsávon megváltozott az EUR árfolyam, átvesszük; ha nem, a saját mentett értéket használjuk (nem esik vissza min_value-ra)
             if st.session_state.get("utolso_oldalsav_eur") != float(eur_arfolyam):
-                st.session_state["fo_eur_input"] = float(eur_arfolyam)
+                st.session_state["kalk_sajat_eur"] = float(eur_arfolyam)
                 st.session_state["utolso_oldalsav_eur"] = float(eur_arfolyam)
-            aktiv_eur = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=100.0, max_value=1000.0, step=0.5, key="fo_eur_input")
+            elif "kalk_sajat_eur" not in st.session_state:
+                st.session_state["kalk_sajat_eur"] = float(eur_arfolyam)
+
+            def _frissit_kalk_eur():
+                st.session_state["kalk_sajat_eur"] = float(st.session_state["fo_eur_input"])
+
+            st.session_state["fo_eur_input"] = float(st.session_state["kalk_sajat_eur"])
+            aktiv_eur = st.number_input(
+                "Alkalmazott EUR árfolyam (Ft):",
+                min_value=100.0,
+                max_value=1000.0,
+                step=0.5,
+                key="fo_eur_input",
+                on_change=_frissit_kalk_eur
+            )
 
             extra_transport_eur = st.number_input("Kézi szállítás hozzáadása (EUR):", min_value=0.0, value=0.0, step=10.0, key="extra_tr_eur")
             osszes_tr_eur = st.session_state.get("transport_eur_osszeg", 0.0) + extra_transport_eur
@@ -463,18 +478,17 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             if st.button(f"☁️ Hozzáadás a havi készlethez ({akt_honap})", use_container_width=True):
                 from ful_keszlet import keszlet_felho_betoltes, keszlet_felho_mentes
                 keszlet_felho_betoltes(akt_honap)
-                uj_besz = szerkesztett_df.groupby("Kategória", as_index=False)["Összes db"].sum().rename(columns={"Összes db": "Beszerzett_db"})
-                if st.session_state["keszlet_beszerzes_df"] is not None:
-                    uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
-                st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
 
-                # Új külföldi nettó beszerzési érték hozzáadása a havi mérleghez (fuvardíjjal együtt)
                 uj_kulfoldi_ft = int(round(sum(
                     float(t.get("Egység (Box)", 1)) * float(t.get("Db / Egység", 1)) * float(t.get("Alapár", 0)) * float(t.get("EUR szorzó", 1))
                     for t in uj_tetelek if float(t.get("EUR szorzó", 1)) > 1.0
                 ) + (osszes_tr_eur * aktiv_eur)))
                 st.session_state["keszlet_kulfoldi_netto_ft"] = st.session_state.get("keszlet_kulfoldi_netto_ft", 0) + uj_kulfoldi_ft
 
+                uj_besz = szerkesztett_df.groupby("Kategória", as_index=False)["Összes db"].sum().rename(columns={"Összes db": "Beszerzett_db"})
+                if st.session_state["keszlet_beszerzes_df"] is not None:
+                    uj_besz = pd.concat([st.session_state["keszlet_beszerzes_df"], uj_besz])
+                st.session_state["keszlet_beszerzes_df"] = uj_besz.groupby("Kategória", as_index=False)["Beszerzett_db"].sum()
                 keszlet_felho_mentes(akt_honap)
 
                 szamlaszamok = {str(s).strip() for s in szerkesztett_df.get("Számlaszám", []) if pd.notna(s) and str(s).strip()}
