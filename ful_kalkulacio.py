@@ -394,8 +394,9 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             st.session_state["editor_alap_kulcs"] = editor_kulcs
 
         lathato_oszlopok = [
-            "Terméknév", "Kategória", "Egység (Box)", "Db / Egység", "Összes db",
-            "Bekerülési ár (Ft)", "Haszon szorzó", "Fix eladási ár", "Eladási ár (Ft)", "Össz. haszon (Ft)"
+            "Terméknév", "Eladási ár (Ft)", "Fix eladási ár", "Haszon szorzó",
+            "Bekerülési ár (Ft)", "Összes db", "Kategória", "Egység (Box)",
+            "Db / Egység", "Össz. haszon (Ft)"
         ]
         csak_olvashato = ["Összes db", "Bekerülési ár (Ft)", "Eladási ár (Ft)", "Össz. haszon (Ft)"]
 
@@ -553,7 +554,6 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
                 from ful_keszlet import keszlet_felho_betoltes, keszlet_felho_mentes
                 keszlet_felho_betoltes(akt_honap)
 
-                # Automatikusan megtanulja az új tételek árazását is
                 tanul_tablazatbol(szerkesztett_df, csak_ujak=True)
 
                 uj_kulfoldi_ft = int(round(sum(
