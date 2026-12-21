@@ -11,6 +11,17 @@ RESZ_SZOVEGEK = [
     "biztosít", "posta", "vízmű", "csatorna", "hulladék", "gáz", "áram",
     "számlázz", "kboss", "google", "facebook", "meta"
 ]
+ADOMENTES_KULCSOK = {"eut", "0", "0%", "am", "aam", "tam", "fad", "atk", "eu", "kbaet"}
+
+def _adomentes_kulcs_e(ertek):
+    if ertek is None or pd.isna(ertek):
+        return False
+    s = str(ertek).strip().lower().replace(" ", "")
+    if not s:
+        return False
+    if s in ADOMENTES_KULCSOK:
+        return True
+    return any(k in s for k in ["eut", "0%", "adómentes", "fordított"])
 
 def _rezsi_szabalyok_betoltese():
     if "sajat_rezsi_kiallitok" not in st.session_state:
@@ -183,6 +194,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                 brutto_col = next((c for c in df_bej.columns if "bruttó" in c.lower() or "brutto" in c.lower()), None)
                 netto_col = next((c for c in df_bej.columns if "nettó" in c.lower() or "netto" in c.lower()), None)
                 kelt_col = next((c for c in df_bej.columns if "kelt" in c.lower() or "teljesítés" in c.lower()), None)
+                afakulcs_col = next((c for c in df_bej.columns if "áfakulcs" in c.lower() or "afakulcs" in c.lower() or "áfa kulcs" in c.lower()), None)
 
                 if not kiallito_col or not szamlaszam_col:
                     st.error("Nem található 'Kiállító' vagy 'Számlaszám' oszlop ebben a fájlban.")
@@ -194,7 +206,11 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                         if not szam or not kiall or "összesen" in szam.lower() or "összesen" in kiall.lower():
                             continue
                         brutto = szamra_konvertal(r[brutto_col]) if brutto_col else 0.0
-                        netto = szamra_konvertal(r[netto_col]) if netto_col else (brutto / 1.27)
+                        adomentes = _adomentes_kulcs_e(r[afakulcs_col]) if afakulcs_col else False
+                        if netto_col and pd.notna(r[netto_col]):
+                            netto = szamra_konvertal(r[netto_col])
+                        else:
+                            netto = brutto if adomentes else (brutto / 1.27)
                         datum = str(r[kelt_col]).strip() if kelt_col and pd.notna(r[kelt_col]) else ""
 
                         tisztitott_sorok.append({
@@ -227,23 +243,42 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                 brutto_col = next((c for c in df_kim.columns if "bruttó" in c.lower() or "brutto" in c.lower()), None)
                 netto_col = next((c for c in df_kim.columns if "nettó" in c.lower() or "netto" in c.lower()), None)
                 szamlaszam_col = next((c for c in df_kim.columns if "számlaszám" in c.lower() or "szamlaszam" in c.lower()), None)
+                afakulcs_col = next((c for c in df_kim.columns if "áfakulcs" in c.lower() or "afakulcs" in c.lower() or "áfa kulcs" in c.lower()), None)
+
                 if not brutto_col:
                     st.error("Nem található 'Bruttó' oszlop a kimenő számlák fájlban.")
                 else:
                     osszes_brutto = 0.0
                     osszes_netto = 0.0
+                    eut_netto = 0.0
+                    eut_db = 0
                     for _, r in df_kim.iterrows():
                         if szamlaszam_col and (pd.isna(r[szamlaszam_col]) or not str(r[szamlaszam_col]).strip()):
                             continue
                         if any("összesen" in str(v).lower() for v in r.values if pd.notna(v)):
                             continue
+
                         b_val = szamra_konvertal(r[brutto_col])
-                        n_val = szamra_konvertal(r[netto_col]) if netto_col else (b_val / 1.27)
+                        adomentes = _adomentes_kulcs_e(r[afakulcs_col]) if afakulcs_col else False
+
+                        if adomentes:
+                            n_val = szamra_konvertal(r[netto_col]) if (netto_col and pd.notna(r[netto_col]) and szamra_konvertal(r[netto_col]) > 0) else b_val
+                            b_val = n_val
+                            eut_netto += n_val
+                            eut_db += 1
+                        elif netto_col and pd.notna(r[netto_col]):
+                            n_val = szamra_konvertal(r[netto_col])
+                        else:
+                            n_val = b_val / 1.27
+
                         osszes_brutto += b_val
                         osszes_netto += n_val
+
                     st.session_state["ellenorzo_kimeno_df"] = {
                         "netto": int(round(osszes_netto)),
-                        "brutto": int(round(osszes_brutto))
+                        "brutto": int(round(osszes_brutto)),
+                        "eut_netto": int(round(eut_netto)),
+                        "eut_db": eut_db
                     }
             except Exception as e:
                 st.error(f"Hiba a kimenő fájl beolvasásakor: {e}")
@@ -251,7 +286,8 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         if st.session_state["ellenorzo_kimeno_df"] is not None:
             kim_adat = st.session_state["ellenorzo_kimeno_df"]
             if isinstance(kim_adat, dict):
-                st.success(f"✅ Kimenő számlák: **{kim_adat['brutto']:,} Ft** (Nettó: {kim_adat['netto']:,} Ft)".replace(",", " "))
+                eut_info = f" | Ebből 0% EUT ({kim_adat.get('eut_db', 0)} tétel): {kim_adat.get('eut_netto', 0):,} Ft" if kim_adat.get("eut_netto", 0) > 0 else ""
+                st.success(f"✅ Kimenő számlák: **{kim_adat['brutto']:,} Ft** (Nettó: {kim_adat['netto']:,} Ft{eut_info})".replace(",", " "))
             else:
                 st.success(f"✅ Kimenő számlák: **{int(kim_adat):,} Ft**".replace(",", " "))
             st.button("🗑️ Kimenő törlése", key="del_ell_kim", on_click=torol_kimeno)
@@ -354,11 +390,16 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
     if isinstance(kim_adat, dict):
         kimeno_netto = kim_adat["netto"]
         kimeno_brutto = kim_adat["brutto"]
+        eut_netto_ossz = kim_adat.get("eut_netto", 0)
     elif kim_adat is not None:
         kimeno_brutto = int(kim_adat)
         kimeno_netto = int(round(kimeno_brutto / 1.27))
+        eut_netto_ossz = 0
     else:
-        kimeno_netto = kimeno_brutto = 0
+        kimeno_netto = kimeno_brutto = eut_netto_ossz = 0
+
+    belfoldi_kimeno_netto = kimeno_netto - eut_netto_ossz
+    belfoldi_kimeno_brutto = kimeno_brutto - eut_netto_ossz
 
     bolti_brutto = int(sum(st.session_state.get("merleg_hetek", [0, 0, 0, 0, 0])))
     bolti_netto = int(round(bolti_brutto / 1.27))
@@ -379,14 +420,22 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
     m3.metric("Fizetendő ÁFA egyenleg", f"{egyenleg_afa:,} Ft".replace(",", " "), f"Fiz. ÁFA: {fizetendo_kimeno_afa:,} | Levonh.: {magyar_bejovo_afa:,}".replace(",", " "))
     m4.metric("Nettó Havi Eredmény", f"{netto_eredmeny:,} Ft".replace(",", " "))
 
-    ossz_tabla = pd.DataFrame([
-        {"Tétel megnevezése": "➕ Számlázz.hu kimenő számlák", "Nettó (Ft)": kimeno_netto, "ÁFA (Ft)": kimeno_brutto - kimeno_netto, "Bruttó (Ft)": kimeno_brutto},
+    sorok_lista = [
+        {"Tétel megnevezése": "➕ Számlázz.hu kimenő számlák (27% ÁFA)", "Nettó (Ft)": belfoldi_kimeno_netto, "ÁFA (Ft)": belfoldi_kimeno_brutto - belfoldi_kimeno_netto, "Bruttó (Ft)": belfoldi_kimeno_brutto},
+    ]
+    if eut_netto_ossz > 0:
+        sorok_lista.append(
+            {"Tétel megnevezése": "➕ Számlázz.hu kimenő 0% EUT (EU-s adómentes)", "Nettó (Ft)": eut_netto_ossz, "ÁFA (Ft)": 0, "Bruttó (Ft)": eut_netto_ossz}
+        )
+    sorok_lista.extend([
         {"Tétel megnevezése": "➕ Bolti bruttó bevétel (1–5. hét)", "Nettó (Ft)": bolti_netto, "ÁFA (Ft)": bolti_brutto - bolti_netto, "Bruttó (Ft)": bolti_brutto},
         {"Tétel megnevezése": "➖ Magyar növény beszállítók", "Nettó (Ft)": -magyar_noveny_netto, "ÁFA (Ft)": -(magyar_noveny_brutto - magyar_noveny_netto), "Bruttó (Ft)": -magyar_noveny_brutto},
         {"Tétel megnevezése": "➖ Rezsi / Üzemanyag / Útdíj", "Nettó (Ft)": -magyar_rezsi_netto, "ÁFA (Ft)": -(magyar_rezsi_brutto - magyar_rezsi_netto), "Bruttó (Ft)": -magyar_rezsi_brutto},
         {"Tétel megnevezése": "➖ Kézi / várható magyar költség (27% ÁFA)", "Nettó (Ft)": -kezi_magyar_netto, "ÁFA (Ft)": -kezi_magyar_afa, "Bruttó (Ft)": -kezi_magyar_brutto},
         {"Tétel megnevezése": "➖ Külföldi nettó számlák (0% ÁFA)", "Nettó (Ft)": -osszes_kulfoldi_netto, "ÁFA (Ft)": 0, "Bruttó (Ft)": -osszes_kulfoldi_netto},
     ])
+
+    ossz_tabla = pd.DataFrame(sorok_lista)
     st.dataframe(
         ossz_tabla.style.format({
             "Nettó (Ft)": _formaz_egesz,
@@ -401,7 +450,6 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         st.divider()
         st.markdown("#### 🌿 Pipálható Magyar Növényszámla Ellenőrzőlista")
 
-        # Kézi átsoroló felület (megjegyzi a felhőben a kiállítót)
         with st.expander("⚙️ Kiállító átsorolása (Növény beszállító ⇄ Rezsi / Üzemanyag / Útdíj)"):
             osszes_kiallito = sorted(df_b_ell["Kiállító"].dropna().unique().tolist())
             rc1, rc2, rc3 = st.columns([2, 2, 1])
