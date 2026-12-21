@@ -1,51 +1,52 @@
 import streamlit as st
 import pandas as pd
-import os
+import io
+import re
 import json
 import urllib.request
-import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
-st.set_page_config(page_title="Virág Rendelés & Készlet App", page_icon="🌷", layout="wide")
+st.set_page_config(page_title="Virág Rendelés & Készlet App", page_icon="🌸", layout="wide")
 
 # === ADMIN JELSZAVAS VÉDELEM ===
 def _admin_jelszo_lekeres():
     try:
-        if "ADMIN_JELSZO" in st.secrets:
-            return str(st.secrets["ADMIN_JELSZO"]).strip()
+        return str(st.secrets.get("ADMIN_JELSZO", "")).strip()
     except Exception:
-        pass
-    return os.environ.get("ADMIN_JELSZO", "").strip()
+        return ""
 
-elvart_jelszo = _admin_jelszo_lekeres()
-if elvart_jelszo:
+admin_pw = _admin_jelszo_lekeres()
+url_params = st.query_params
+vevoi_mod = (str(url_params.get("rendeles", "")).strip() == "1")
+
+if not vevoi_mod and admin_pw:
+    if str(url_params.get("admin", "")).strip() == admin_pw:
+        st.session_state["admin_belepve"] = True
+
     if not st.session_state.get("admin_belepve", False):
-        url_admin = st.query_params.get("admin", "")
-        if url_admin == elvart_jelszo:
-            st.session_state["admin_belepve"] = True
-        else:
-            st.markdown("## 🔒 Adminisztrátori belépés")
-            st.info("Az üzleti adatok, számlák és kalkulációk eléréséhez add meg a jelszót.")
-            with st.form("admin_login_form"):
-                beirt_jelszo = st.text_input("Jelszó:", type="password")
-                belepes_gomb = st.form_submit_button("🔓 Belépés", type="primary")
-                if belepes_gomb:
-                    if beirt_jelszo.strip() == elvart_jelszo:
-                        st.session_state["admin_belepve"] = True
-                        st.rerun()
-                    else:
-                        st.error("❌ Hibás jelszó!")
-            st.stop()
+        st.markdown("## 🔒 Virág Rendelés & Készlet App – Admin belépés")
+        st.info("Ez az oldal jelszóval védett. Add meg az admin jelszót a belépéshez!")
+        with st.form("admin_login_form"):
+            beirt_pw = st.text_input("Admin jelszó:", type="password")
+            belepes_gomb = st.form_submit_button("🔓 Belépés", type="primary")
+            if belepes_gomb:
+                if beirt_pw.strip() == admin_pw:
+                    st.session_state["admin_belepve"] = True
+                    st.rerun()
+                else:
+                    st.error("❌ Hibás jelszó!")
+        st.stop()
 
 from kategoria_seged import (
-    biztosit_szotar_betoltve,
+    KATEGORIAK,
     kategoria_felismeres,
-    manualis_parosito_ui,
+    sajat_szotar_betoltes,
+    sajat_szotar_mentes,
     github_adatok,
+    github_szotar_betoltes,
     github_szotar_mentes,
-    github_pipalt_betoltes,
-    szoveg_normalizalas
+    github_pipalt_betoltes
 )
 from ful_kalkulacio import megjelenit_kalkulacio
 from ful_keszlet import megjelenit_keszlet
@@ -58,41 +59,44 @@ defaults = {
     "szkt_ft": 0,
     "hianyzik_transport": False,
     "banki_dij_ft": 0,
+    "xls_uploader_key": 0,
+    "foto_uploader_key": 0,
     "korabbi_kategoria_df": None,
     "keszlet_beszerzes_df": None,
     "keszlet_eladas_df": None,
     "keszlet_betoltott_honap": None,
     "keszlet_kulfoldi_netto_ft": 0,
-    "merleg_hetek": [0, 0, 0, 0, 0],
-    "merleg_kulfoldi_kezi_ft": 0,
     "ellenorzo_bejovo_df": None,
     "ellenorzo_kimeno_df": None,
     "pipalt_szamlak": {},
-    "eur_frissites_verzio": 0
+    "merleg_hetek": [0, 0, 0, 0, 0],
+    "merleg_kulfoldi_kezi_ft": 0,
+    "merleg_magyar_kezi_brutto_ft": 0
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
-if not st.session_state.get("github_pipalt_betoltve", False):
+if not st.session_state.get("github_szotar_betoltve", False):
     token, _ = github_adatok()
     if token:
+        gh_adat = github_szotar_betoltes()
+        if gh_adat:
+            mentett_helyi = sajat_szotar_betoltes()
+            mentett_helyi.update(gh_adat)
+            sajat_szotar_mentes(mentett_helyi)
         mentett_pipak = github_pipalt_betoltes()
         if mentett_pipak:
             st.session_state["pipalt_szamlak"].update(mentett_pipak)
-    st.session_state["github_pipalt_betoltve"] = True
+    st.session_state["github_szotar_betoltve"] = True
 
 def szamra_konvertal(ertek):
     if pd.isna(ertek) or ertek is None:
         return 0.0
     if isinstance(ertek, (int, float)):
         return float(ertek)
-    s = str(ertek).strip().replace(" ", "").replace(" ", "")
-    for penznem in ["Ft", "HUF", "EUR", "€", "RON", "LEI", "lei", "%"]:
-        s = s.replace(penznem, "")
-    s = s.strip()
-    if not s or s.lower() == "nan":
-        return 0.0
+    s = str(ertek).strip().replace("Ft", "").replace("ft", "").replace("EUR", "").replace("€", "")
+    s = s.replace("\xa0", "").replace(" ", "")
     if "," in s and "." in s:
         if s.rfind(",") > s.rfind("."):
             s = s.replace(".", "").replace(",", ".")
@@ -101,169 +105,157 @@ def szamra_konvertal(ertek):
     elif "," in s:
         s = s.replace(",", ".")
     try:
-        return float(s)
+        return float(re.sub(r"[^0-9\.-]", "", s))
     except ValueError:
         return 0.0
 
 def tabla_beolvasas_biztosan(fajl):
     fajl.seek(0)
-    nyers_fejlec = fajl.read(16)
+    nyers = fajl.read()
     fajl.seek(0)
-    if nyers_fejlec.startswith(b"PK\x03\x04") or nyers_fejlec.startswith(b"\xd0\xcf\x11\xe0"):
-        return pd.read_excel(fajl)
+    nev = fajl.name.lower()
 
-    nyers_bytes = fajl.read()
-    fajl.seek(0)
-    szoveg = None
-    for kodolas in ["utf-8-sig", "utf-8", "cp1250", "latin1"]:
+    if nyers[:4] == b"PK\x03\x04":
+        return pd.read_excel(io.BytesIO(nyers), engine="openpyxl")
+    if nyers[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        return pd.read_excel(io.BytesIO(nyers), engine="xlrd")
+
+    for enc in ["utf-8-sig", "utf-8", "cp1250", "latin1"]:
         try:
-            szoveg = nyers_bytes.decode(kodolas)
-            break
-        except UnicodeDecodeError:
-            continue
-    if szoveg is None:
-        szoveg = nyers_bytes.decode("utf-8", errors="ignore")
-
-    elso_sor = szoveg.splitlines()[0] if szoveg.splitlines() else ""
-    elvalaszto = ";" if elso_sor.count(";") >= elso_sor.count(",") else ","
-    import io
-    return pd.read_csv(io.StringIO(szoveg), sep=elvalaszto)
-
-@st.cache_data(ttl=1800)
-def leker_cib_arfolyamok():
-    alap_url = "https://www.cib.hu/exportExchangeRatesArchive/"
-    headers = {"User-Agent": "Mozilla/5.0"}
-    ma = datetime.now(ZoneInfo("Europe/Budapest"))
-
-    for nap_hatra in range(0, 6):
-        datum_str = (ma - timedelta(days=nap_hatra)).strftime("%Y%m%d")
-        try:
-            req = urllib.request.Request(f"{alap_url}{datum_str}", headers=headers)
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                csv_szoveg = resp.read().decode("utf-8", errors="ignore")
-
-            ron_elad, eur_elad = None, None
-            for sor in csv_szoveg.splitlines():
-                if not sor.strip():
-                    continue
-                if "RON" in sor or "EUR" in sor:
-                    reszek = sor.split(";") if ";" in sor else sor.split(",")
-                    if len(reszek) >= 5:
-                        deviza = reszek[0].strip().upper()
-                        eladasi = szamra_konvertal(reszek[4])
-                        if deviza == "RON" and 50 < eladasi < 150:
-                            ron_elad = round(eladasi, 2)
-                        elif deviza == "EUR" and 300 < eladasi < 550:
-                            eur_elad = round(eladasi, 2)
-
-            if ron_elad and eur_elad:
-                return ron_elad, eur_elad, f"CIB Bank deviza eladási ({datum_str[:4]}.{datum_str[4:6]}.{datum_str[6:]}.)"
+            szoveg = nyers.decode(enc)
+            elso_sor = szoveg.splitlines()[0] if szoveg.splitlines() else ""
+            sep = ";" if elso_sor.count(";") >= elso_sor.count(",") else ","
+            df = pd.read_csv(io.StringIO(szoveg), sep=sep)
+            if len(df.columns) > 1:
+                return df
         except Exception:
             continue
 
+    if nev.endswith(".xlsx"):
+        return pd.read_excel(io.BytesIO(nyers), engine="openpyxl")
+    return pd.read_excel(io.BytesIO(nyers))
+
+@st.cache_data(ttl=1800)
+def leker_cib_arfolyamok():
+    cib_url = "".join(["https://", "www", ".", "cib", ".", "hu", "/Maganszemelyek/arfolyamok/arfolyamok.html"])
+    ekb_url = "".join(["https://", "api", ".", "frankfurter", ".", "app/latest?from=EUR&to=HUF,RON"])
+    eredmeny = {"eur_eladasi": None, "ron_veteli": None, "forras": "Alapértelmezett", "frissitve": ""}
     try:
-        ekb_url = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
-        req = urllib.request.Request(ekb_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=6) as resp:
-            xml_data = resp.read()
-        root = ET.fromstring(xml_data)
-        rates = {}
-        for cube in root.iter():
-            if cube.tag.endswith("Cube") and "currency" in cube.attrib and "rate" in cube.attrib:
-                rates[cube.attrib["currency"]] = float(cube.attrib["rate"])
-        if "HUF" in rates and "RON" in rates:
-            eur_huf = round(rates["HUF"] * 1.005, 2)
-            ron_huf = round((rates["HUF"] / rates["RON"]) * 1.005, 2)
-            return ron_huf, eur_huf, "EKB közép +0.5% becslés (CIB átmenetileg nem elérhető)"
+        req = urllib.request.Request(cib_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        tiszta = re.sub(r"<[^>]+>", " ", html)
+        tiszta = " ".join(tiszta.split())
+        m_eur = re.search(r"\bEUR\b.*?(\d{3}[,.]\d{2}).*?(\d{3}[,.]\d{2})", tiszta)
+        if m_eur:
+            eredmeny["eur_eladasi"] = float(m_eur.group(2).replace(",", "."))
+            eredmeny["forras"] = "CIB Bank élő"
+        m_ron = re.search(r"\bRON\b.*?(\d{2}[,.]\d{2}).*?(\d{2}[,.]\d{2})", tiszta)
+        if m_ron:
+            eredmeny["ron_veteli"] = float(m_ron.group(1).replace(",", "."))
     except Exception:
         pass
 
-    return 77.50, 382.00, "Tartalék alapérték (offline)"
+    if eredmeny["eur_eladasi"] is None or eredmeny["ron_veteli"] is None:
+        try:
+            req2 = urllib.request.Request(ekb_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req2, timeout=8) as resp2:
+                data = json.loads(resp2.read().decode("utf-8"))
+            rates = data.get("rates", {})
+            if eredmeny["eur_eladasi"] is None and "HUF" in rates:
+                eredmeny["eur_eladasi"] = round(float(rates["HUF"]), 2)
+                eredmeny["forras"] = "EKB közép"
+            if eredmeny["ron_veteli"] is None and "HUF" in rates and "RON" in rates:
+                eredmeny["ron_veteli"] = round(float(rates["HUF"]) / float(rates["RON"]), 2)
+        except Exception:
+            pass
 
-biztosit_szotar_betoltve()
+    if eredmeny["eur_eladasi"] is None:
+        eredmeny["eur_eladasi"] = 385.0
+    if eredmeny["ron_veteli"] is None:
+        eredmeny["ron_veteli"] = 76.0
+    eredmeny["frissitve"] = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%H:%M")
+    return eredmeny
 
-st.title("🌷 Virág Rendelés Kalkulátor & Készletkezelő")
-st.caption("Külföldi & magyar számlák árazása, Viber árlista, valamint havi készlet- és ÁFA-követés.")
+st.title("🌸 Virág Rendelés & Készlet App")
 
 with st.sidebar:
-    st.header("⚙️ Alapbeállítások")
-    if elvart_jelszo:
+    if admin_pw and st.session_state.get("admin_belepve", False):
         if st.button("🔒 Kijelentkezés", use_container_width=True):
             st.session_state["admin_belepve"] = False
             st.rerun()
 
+    st.header("⚙️ Beállítások")
     try:
-        api_key = st.secrets["GEMINI_API_KEY"]
-        st.success("✅ Gemini API kulcs betöltve")
+        alap_api_kulcs = st.secrets.get("GEMINI_API_KEY", "")
     except Exception:
-        api_key = st.text_input("Google Gemini API kulcs:", type="password")
+        alap_api_kulcs = ""
+    api_key = st.text_input("Google Gemini API kulcs:", value=alap_api_kulcs, type="password")
 
     st.divider()
-    st.subheader("💱 Élő Banki Árfolyamok")
-    elo_ron, elo_eur, forras_info = leker_cib_arfolyamok()
-    st.caption(f"Forrás: {forras_info}")
+    st.subheader("💱 Aktuális Árfolyamok")
+    cib_adatok = leker_cib_arfolyamok()
+    st.caption(f"Forrás: **{cib_adatok['forras']}** ({cib_adatok['frissitve']})")
 
     if st.button("🔄 Árfolyamok frissítése most", use_container_width=True):
         leker_cib_arfolyamok.clear()
-        st.session_state["eur_frissites_verzio"] = st.session_state.get("eur_frissites_verzio", 0) + 1
+        st.session_state.pop("eur_arfolyam_txt", None)
         st.session_state.pop("ron_arfolyam_input", None)
-        st.session_state.pop("eur_arfolyam_input", None)
-        st.session_state.pop("kalk_kezi_eur", None)
         st.session_state.pop("editor_alap_df", None)
         st.session_state.pop("editor_alap_kulcs", None)
         st.rerun()
 
-    if "ron_arfolyam_input" not in st.session_state or st.session_state["ron_arfolyam_input"] < 40.0:
-        st.session_state["ron_arfolyam_input"] = float(elo_ron)
-    if "eur_arfolyam_input" not in st.session_state or st.session_state["eur_arfolyam_input"] < 200.0:
-        st.session_state["eur_arfolyam_input"] = float(elo_eur)
+    if "eur_arfolyam_txt" not in st.session_state:
+        st.session_state["eur_arfolyam_txt"] = f"{float(cib_adatok['eur_eladasi']):.2f}"
 
-    ron_arfolyam = st.number_input("1 LEI (RON) = hány Ft?", min_value=40.0, max_value=150.0, step=0.1, key="ron_arfolyam_input")
+    eur_txt = st.text_input("EUR eladási árfolyam (Ft):", key="eur_arfolyam_txt")
+    try:
+        eur_arfolyam = float(eur_txt.replace(",", ".").strip())
+        if eur_arfolyam < 200.0:
+            eur_arfolyam = float(cib_adatok["eur_eladasi"])
+            st.session_state["eur_arfolyam_txt"] = f"{eur_arfolyam:.2f}"
+    except Exception:
+        eur_arfolyam = float(cib_adatok["eur_eladasi"])
 
-    eur_txt = st.text_input(
-        "Alap EUR árfolyam (Ft):",
-        value=f"{st.session_state['eur_arfolyam_input']:.2f}",
-        key=f"eur_txt_v_{st.session_state.get('eur_frissites_verzio', 0)}"
-    )
-    beirt_eur = szamra_konvertal(eur_txt)
-    if beirt_eur >= 200.0:
-        st.session_state["eur_arfolyam_input"] = float(beirt_eur)
-    eur_arfolyam = float(st.session_state["eur_arfolyam_input"])
+    ron_arfolyam = st.number_input("RON vételi árfolyam (Ft):", min_value=50.0, max_value=150.0, value=float(cib_adatok["ron_veteli"]), step=0.1, key="ron_arfolyam_input")
+    st.session_state["aktiv_ron_arfolyam"] = ron_arfolyam
 
     st.divider()
-    st.subheader("🏦 Plusz költség átalányok")
-    banki_dij_szazalek = st.number_input("Banki átutalási díj (%):", min_value=0.0, max_value=5.0, value=0.60, step=0.05)
-    havi_fix_szazalek = st.number_input("Havi fix költség átalány (%):", min_value=0.0, max_value=10.0, value=1.50, step=0.10)
+    st.subheader("💸 Költség & ÁFA Beállítások")
+    banki_dij_szazalek = st.number_input("Banki átutalási díj (%):", min_value=0.0, max_value=10.0, value=0.60, step=0.05)
+    havi_fix_szazalek = st.number_input("Havi fix költség (%):", min_value=0.0, max_value=20.0, value=1.50, step=0.10)
 
     st.divider()
     st.subheader("📚 Saját Kategória Szótár")
-    token, _ = github_adatok()
-    if token:
-        st.caption("☁️ Felhő szinkron aktív (GitHub)")
+    gh_token, gh_repo = github_adatok()
+    if gh_token and gh_repo:
+        st.success(f"☁️ Felhő szinkron aktív (GitHub)")
     else:
-        st.caption("⚠️ Helyi mód (Secrets nincs megadva)")
+        st.warning("⚠️ Helyi mód (adj meg GITHUB_TOKEN-t a Secrets-ben a végleges mentéshez)")
 
-    if st.session_state["egyeni_szotar"]:
-        st.caption(f"Mentett saját párosítások: **{len(st.session_state['egyeni_szotar'])} db**")
-        with st.expander("Saját párosítások szerkesztése"):
-            for k_kulcs, k_kat in list(st.session_state["egyeni_szotar"].items()):
-                sc1, sc2 = st.columns([3, 1])
-                sc1.write(f"**{k_kulcs}** ➔ {k_kat}")
-                if sc2.button("🗑️", key=f"del_sz_{k_kulcs}"):
-                    del st.session_state["egyeni_szotar"][k_kulcs]
-                    github_szotar_mentes(st.session_state["egyeni_szotar"])
+    szotar = sajat_szotar_betoltes()
+    st.caption(f"Mentett egyedi szabályok: **{len(szotar)} db**")
+
+    uj_kulcs = st.text_input("Terméknév részlet (pl. 'kalanchoe'):").strip().lower()
+    uj_kat = st.selectbox("Kategória hozzárendelése:", KATEGORIAK)
+    if st.button("💾 Szabály mentése", use_container_width=True):
+        if uj_kulcs:
+            szotar[uj_kulcs] = uj_kat
+            sajat_szotar_mentes(szotar)
+            if github_szotar_mentes(szotar):
+                st.toast("☁️ Szabály elmentve a GitHub felhőbe!")
+            st.rerun()
+
+    if szotar:
+        with st.expander("Mentett szabályok megtekintése / törlése"):
+            for k, v in list(szotar.items()):
+                c_s1, c_s2 = st.columns([3, 1])
+                c_s1.write(f"**{k}** → {v}")
+                if c_s2.button("🗑️", key=f"del_szot_{k}"):
+                    del szotar[k]
+                    sajat_szotar_mentes(szotar)
+                    github_szotar_mentes(szotar)
                     st.rerun()
-
-    with st.expander("➕ Új szótár szabály hozzáadása"):
-        uj_szo = st.text_input("Növény neve vagy kulcsszó:", key="uj_szotar_szo")
-        uj_kat = st.text_input("Kategória neve:", key="uj_szotar_kat")
-        if st.button("💾 Mentés a szótárba", use_container_width=True):
-            if uj_szo.strip() and uj_kat.strip():
-                kulcs = szoveg_normalizalas(uj_szo) or uj_szo.strip().lower()
-                st.session_state["egyeni_szotar"][kulcs] = uj_kat.strip()
-                github_szotar_mentes(st.session_state["egyeni_szotar"])
-                st.success(f"Mentve: {kulcs} ➔ {uj_kat.strip()}")
-                st.rerun()
 
 tab1, tab2, tab3 = st.tabs([
     "🧮 Napi Kalkuláció & Viber",
@@ -275,7 +267,7 @@ with tab1:
     megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek, havi_fix_szazalek)
 
 with tab2:
-    megjelenit_keszlet(kategoria_felismeres, szamra_konvertal, tabla_beolvasas_biztosan, manualis_parosito_ui)
+    megjelenit_keszlet(kategoria_felismeres, szamra_konvertal, tabla_beolvasas_biztosan)
 
 with tab3:
     megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan)
