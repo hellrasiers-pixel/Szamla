@@ -177,14 +177,34 @@ with st.sidebar:
         leker_cib_arfolyamok.clear()
         st.session_state.pop("ron_arfolyam_input", None)
         st.session_state.pop("eur_arfolyam_input", None)
+        st.session_state.pop("eur_arfolyam_txt", None)
         st.session_state.pop("editor_alap_df", None)
         st.session_state.pop("editor_alap_kulcs", None)
         st.rerun()
 
     biztos_eur = max(250.0, min(1000.0, float(alap_fx)))
-    if "eur_arfolyam_input" not in st.session_state or float(st.session_state["eur_arfolyam_input"]) < 250.0:
-        st.session_state["eur_arfolyam_input"] = biztos_eur
-    eur_arfolyam = st.number_input("Alkalmazott EUR árfolyam (Ft):", min_value=250.0, max_value=1000.0, step=0.01, key="eur_arfolyam_input")
+    if "eur_arfolyam_txt" not in st.session_state:
+        st.session_state["eur_arfolyam_txt"] = f"{biztos_eur:.2f}"
+
+    def _oldalsav_eur_valtozott():
+        nyers = str(st.session_state.get("eur_arfolyam_txt", "")).strip().replace(",", ".")
+        tisztitott = re.sub(r"[^\d.]", "", nyers)
+        try:
+            val = float(tisztitott) if tisztitott else biztos_eur
+        except ValueError:
+            val = biztos_eur
+        if val < 250.0 or val > 1000.0:
+            val = biztos_eur
+        st.session_state["eur_arfolyam_txt"] = f"{val:.2f}"
+
+    eur_szoveg = st.text_input("Alkalmazott EUR árfolyam (Ft):", key="eur_arfolyam_txt", on_change=_oldalsav_eur_valtozott)
+    try:
+        eur_arfolyam = float(re.sub(r"[^\d.]", "", str(eur_szoveg).replace(",", ".")))
+    except ValueError:
+        eur_arfolyam = biztos_eur
+    if eur_arfolyam < 250.0 or eur_arfolyam > 1000.0:
+        eur_arfolyam = biztos_eur
+    st.session_state["eur_arfolyam_input"] = eur_arfolyam
 
     alap_ron = float(arfolyamok["RON"]) if arfolyamok.get("RON") else 76.0
     biztos_ron = max(10.0, min(200.0, alap_ron))
