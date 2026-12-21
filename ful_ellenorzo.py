@@ -23,6 +23,7 @@ def merleg_felho_betoltes(honap_str):
     if sha:
         st.session_state[f"gh_sha_{_merleg_fajlnev(honap_str)}"] = sha
     st.session_state["merleg_hetek"] = adat.get("hetek", [0, 0, 0, 0, 0])
+    st.session_state["merleg_kulfoldi_kezi_eur"] = float(adat.get("kulfoldi_kezi_eur", 0.0))
     st.session_state["merleg_kulfoldi_kezi_ft"] = int(adat.get("kulfoldi_kezi_ft", 0))
     st.session_state["merleg_magyar_kezi_brutto_ft"] = int(adat.get("magyar_kezi_brutto_ft", 0))
     st.session_state["merleg_betoltott_honap"] = honap_str
@@ -33,6 +34,7 @@ def merleg_felho_mentes(honap_str):
         return
     adat = {
         "hetek": st.session_state.get("merleg_hetek", [0, 0, 0, 0, 0]),
+        "kulfoldi_kezi_eur": float(st.session_state.get("merleg_kulfoldi_kezi_eur", 0.0)),
         "kulfoldi_kezi_ft": int(st.session_state.get("merleg_kulfoldi_kezi_ft", 0)),
         "magyar_kezi_brutto_ft": int(st.session_state.get("merleg_magyar_kezi_brutto_ft", 0)),
         "frissitve": datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
@@ -183,15 +185,36 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         felho_kulfoldi_ft = int(st.session_state.get("keszlet_kulfoldi_netto_ft", 0))
         st.info(f"☁️ Felhőből (Napi kalkulációból mentett) havi külföldi nettó: **{felho_kulfoldi_ft:,} Ft**".replace(",", " "))
 
-        kezi_kulfoldi = st.number_input(
-            "További / kézi külföldi nettó számla összege (0% ÁFA, Ft):",
-            min_value=0,
-            value=int(st.session_state.get("merleg_kulfoldi_kezi_ft", 0)),
-            step=1000,
-            key=f"kezi_kulf_input_{valasztott_honap}"
-        )
-        st.session_state["merleg_kulfoldi_kezi_ft"] = kezi_kulfoldi
-        osszes_kulfoldi_netto = felho_kulfoldi_ft + kezi_kulfoldi
+        oldalsav_eur = float(st.session_state.get("eur_arfolyam_input", 378.0))
+        if st.session_state.get("ell_utolso_oldalsav_eur") != oldalsav_eur:
+            st.session_state["ell_eur_input"] = oldalsav_eur
+            st.session_state["ell_utolso_oldalsav_eur"] = oldalsav_eur
+
+        sub_c1, sub_c2 = st.columns([3, 2])
+        with sub_c1:
+            kezi_kulfoldi_eur = st.number_input(
+                "További / kézi külföldi nettó számla (EUR):",
+                min_value=0.0,
+                value=float(st.session_state.get("merleg_kulfoldi_kezi_eur", 0.0)),
+                step=10.0,
+                key=f"kezi_kulf_eur_input_{valasztott_honap}"
+            )
+        with sub_c2:
+            ell_aktiv_eur = st.number_input(
+                "Alkalmazott EUR árfolyam (Ft):",
+                min_value=100.0,
+                max_value=1000.0,
+                step=0.5,
+                key="ell_eur_input"
+            )
+
+        kezi_kulfoldi_ft = int(round(kezi_kulfoldi_eur * ell_aktiv_eur))
+        st.session_state["merleg_kulfoldi_kezi_eur"] = kezi_kulfoldi_eur
+        st.session_state["merleg_kulfoldi_kezi_ft"] = kezi_kulfoldi_ft
+        if kezi_kulfoldi_eur > 0:
+            st.caption(f"Átszámítva: **{kezi_kulfoldi_ft:,} Ft** ({kezi_kulfoldi_eur:,.2f} EUR × {ell_aktiv_eur:.2f} Ft)".replace(",", " "))
+
+        osszes_kulfoldi_netto = felho_kulfoldi_ft + kezi_kulfoldi_ft
 
         kezi_magyar_brutto = st.number_input(
             "Kézi / még várható magyar bruttó költség (27% ÁFÁ-s, Ft):",
