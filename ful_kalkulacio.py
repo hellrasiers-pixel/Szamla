@@ -229,30 +229,32 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
         with c1:
-            # Ha az oldalsávos árfolyam megváltozott (vagy frissítettük), töröljük a középső kézi felülírást
+            # Közvetlenül az oldalsávos eur_arfolyam értéket vesszük alapul, ha nincs kézi felülírás;
+            # és a szövegmezőnek NINCS állandó key-je, így fülváltáskor SOHA nem esik vissza 100-ra!
             if st.session_state.get("utolso_oldalsav_eur_figyelt") != float(eur_arfolyam):
                 st.session_state["utolso_oldalsav_eur_figyelt"] = float(eur_arfolyam)
                 st.session_state.pop("kalk_kezi_eur", None)
 
-            alap_kozep_eur = float(st.session_state.get("kalk_kezi_eur", eur_arfolyam))
-            if alap_kozep_eur < 250.0:
-                alap_kozep_eur = float(eur_arfolyam)
+            megjelenitendo_eur = float(st.session_state.get("kalk_kezi_eur", eur_arfolyam))
+            if megjelenitendo_eur < 200.0 or megjelenitendo_eur > 1000.0:
+                megjelenitendo_eur = float(eur_arfolyam)
 
-            # Nem használunk állandó key-t, hanem dinamikus kulcsot az értékből: így fülváltáskor SOHA nem esik vissza 100-ra!
-            ver = st.session_state.get("eur_frissites_szamlalo", 0)
-            uj_kozep_eur = st.number_input(
+            eur_szoveg = st.text_input(
                 "Alkalmazott EUR árfolyam (Ft):",
-                min_value=250.0,
-                max_value=1000.0,
-                value=alap_kozep_eur,
-                step=0.5,
-                key=f"kozep_eur_din_{ver}_{alap_kozep_eur:.2f}"
+                value=f"{megjelenitendo_eur:.2f}"
             )
-            if abs(float(uj_kozep_eur) - alap_kozep_eur) > 0.001:
-                st.session_state["kalk_kezi_eur"] = float(uj_kozep_eur)
-                st.rerun()
+            tisztitott_eur = re.sub(r"[^\d.]", "", str(eur_szoveg).replace(",", "."))
+            try:
+                aktiv_eur = float(tisztitott_eur) if tisztitott_eur else megjelenitendo_eur
+            except ValueError:
+                aktiv_eur = megjelenitendo_eur
 
-            aktiv_eur = float(uj_kozep_eur)
+            if aktiv_eur < 200.0 or aktiv_eur > 1000.0:
+                aktiv_eur = float(eur_arfolyam)
+
+            if abs(aktiv_eur - megjelenitendo_eur) > 0.001:
+                st.session_state["kalk_kezi_eur"] = aktiv_eur
+                st.rerun()
 
             extra_transport_eur = st.number_input("Kézi szállítás hozzáadása (EUR):", min_value=0.0, value=0.0, step=10.0, key="extra_tr_eur")
             osszes_tr_eur = st.session_state.get("transport_eur_osszeg", 0.0) + extra_transport_eur
@@ -326,7 +328,7 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
             df_uj["Bruttó ár (Ft)"] = beker_br_l
             df_uj["Szállítás/db (Ft)"] = szall_l
             df_uj["Bekerülési ár (Ft)"] = vegso_l
-            df_uj["Eladási ár (Ft)"] = elad_l
+            df_uj["Eladási ár (Ft)"] = eladasi
             df_uj["Össz. haszon (Ft)"] = haszon_l
             st.session_state["editor_alap_df"] = df_uj
             st.session_state["editor_alap_kulcs"] = editor_kulcs
