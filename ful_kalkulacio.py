@@ -27,7 +27,7 @@ def uj_lista_inditasa():
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
     st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
-    for k in ["kalk_kezi_eur", "utolso_oldalsav_eur_figyelt", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df", "editor_alap_kulcs"]:
+    for k in ["szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df", "editor_alap_kulcs"]:
         st.session_state.pop(k, None)
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek=0.60, havi_fix_szazalek=1.50):
@@ -229,32 +229,9 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
         with c1:
-            # Közvetlenül az oldalsávos eur_arfolyam értéket vesszük alapul, ha nincs kézi felülírás;
-            # és a szövegmezőnek NINCS állandó key-je, így fülváltáskor SOHA nem esik vissza 100-ra!
-            if st.session_state.get("utolso_oldalsav_eur_figyelt") != float(eur_arfolyam):
-                st.session_state["utolso_oldalsav_eur_figyelt"] = float(eur_arfolyam)
-                st.session_state.pop("kalk_kezi_eur", None)
-
-            megjelenitendo_eur = float(st.session_state.get("kalk_kezi_eur", eur_arfolyam))
-            if megjelenitendo_eur < 200.0 or megjelenitendo_eur > 1000.0:
-                megjelenitendo_eur = float(eur_arfolyam)
-
-            eur_szoveg = st.text_input(
-                "Alkalmazott EUR árfolyam (Ft):",
-                value=f"{megjelenitendo_eur:.2f}"
-            )
-            tisztitott_eur = re.sub(r"[^\d.]", "", str(eur_szoveg).replace(",", "."))
-            try:
-                aktiv_eur = float(tisztitott_eur) if tisztitott_eur else megjelenitendo_eur
-            except ValueError:
-                aktiv_eur = megjelenitendo_eur
-
-            if aktiv_eur < 200.0 or aktiv_eur > 1000.0:
-                aktiv_eur = float(eur_arfolyam)
-
-            if abs(aktiv_eur - megjelenitendo_eur) > 0.001:
-                st.session_state["kalk_kezi_eur"] = aktiv_eur
-                st.rerun()
+            # Közvetlenül az oldalsávos eur_arfolyam értéket használjuk (így SOHA nincs két külön árfolyammező, ami elcsúszna!)
+            aktiv_eur = float(eur_arfolyam)
+            st.info(f"💱 Alkalmazott EUR árfolyam: **{aktiv_eur:.2f} Ft** *(módosítható a bal oldalsávon)*")
 
             extra_transport_eur = st.number_input("Kézi szállítás hozzáadása (EUR):", min_value=0.0, value=0.0, step=10.0, key="extra_tr_eur")
             osszes_tr_eur = st.session_state.get("transport_eur_osszeg", 0.0) + extra_transport_eur
