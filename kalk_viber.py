@@ -2,158 +2,144 @@ import urllib.parse
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import streamlit as st
-from kategoria_seged import github_adatok, github_json_betoltes, github_json_mentes
+import pandas as pd
+from kategoria_seged import github_adatok, github_json_mentes
+from kalk_ai import kerekitett_nyitasi_ido
 
+def _biztos_float(ertek, alap=0.0):
+    if ertek is None:
+        return alap
+    try:
+        if isinstance(ertek, (int, float)):
+            if pd.isna(ertek):
+                return alap
+            return float(ertek)
+        s = str(ertek).replace(" ", "").replace("\xa0", "").replace("Ft", "").replace("LEI", "").replace(",", ".").strip()
+        return float(s) if s else alap
+    except Exception:
+        return alap
 
-def _kinalat_publikalas(tetelek_lista, eur_arfolyam, ron_arfolyam):
-    token, _ = github_adatok()
-    if not token:
-        st.error("Nincs beállítva GitHub token a felhőmentéshez!")
-        return False
+def _biztos_int(ertek, alap=0):
+    return int(round(_biztos_float(ertek, float(alap))))
 
-    tiszta_tetelek = []
-    for t in tetelek_lista:
-        nev = (
-            t.get("Terméknév")
-            or t.get("Termeknev")
-            or t.get("termeknev")
-            or t.get("Név")
-            or t.get("nev")
-            or ""
-        )
-        nev = str(nev).strip()
-        if not nev:
-            continue
-
-        kat = str(t.get("Kategória") or t.get("Kategoria") or t.get("kategoria") or "Egyéb").strip()
-        try:
-            eladasi_huf = int(round(float(t.get("Eladási ár (Ft)") or t.get("Eladasi_ar") or t.get("eladasi_ar") or 0)))
-        except Exception:
-            eladasi_huf = 0
-
-        try:
-            netto_huf = int(round(float(t.get("Nettó eladási (Ft)") or (eladasi_huf / 1.27))))
-        except Exception:
-            netto_huf = int(round(eladasi_huf / 1.27))
-
-        if eladasi_huf <= 0:
-            continue
-
-        tiszta_tetelek.append({
-            "Terméknév": nev,
-            "Kategória": kat,
-            "Eladási ár (Ft)": eladasi_huf,
-            "Nettó eladási (Ft)": netto_huf
-        })
-
-    if not tiszta_tetelek:
-        st.warning("Nincs publikálható, árazott tétel a listában.")
-        return False
-
-    most_str = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
-    adat = {
-        "frissitve": most_str,
-        "eur_arfolyam": float(eur_arfolyam),
-        "ron_arfolyam": float(ron_arfolyam),
-        "tetelek": tiszta_tetelek
-    }
-    return github_json_mentes("aktualis_kinalat.json", adat, f"Aktualis viber kinalat ({most_str})")
-
-
-def megjelenit_viber_blokk(df_vegleges, nyitasi_ido, eur_arfolyam, ron_arfolyam):
+def megjelenit_viber_blokk(szerkesztett_df, nyitasi_ido=None, eur_arfolyam=None, ron_arfolyam=None):
     st.divider()
-    st.subheader("📲 Viber Árlista & Vevői Rendelési Link")
+    st.subheader("📱 Viber Árlista & Rendelési Link Kiküldése")
+
+    if nyitasi_ido is None:
+        nyitasi_ido = st.session_state.get("viber_nyitasi_ido") or kerekitett_nyitasi_ido()
+    if eur_arfolyam is None:
+        eur_arfolyam = _biztos_float(st.session_state.get("eur_arfolyam", 390.0), 390.0)
+    if ron_arfolyam is None:
+        ron_arfolyam = _biztos_float(st.session_state.get("ron_arfolyam", 78.5), 78.5)
 
     vc1, vc2, vc3 = st.columns([1.2, 1.2, 1.6])
     with vc1:
-        nyelv = st.radio(
-            "Árlista nyelve és ÁFA mód:",
-            ["🇭🇺 Magyar (Bruttó Ft)", "🇪🇺 / 🇷🇴 EU / Román (0% VAT - LEI & Ft)"],
+        nyelv_mod = st.radio(
+            "Árlista nyelve és pénzneme:",
+            ["🇭🇺 Magyar (Bruttó Ft)", "🇪🇺 / 🇷🇴 EU / Román (0% VAT LEI & Ft)"],
             key="viber_nyelv_radio"
         )
     with vc2:
-        kategoria_csoport = st.checkbox("Kategóriánként csoportosítva", value=True, key="viber_kat_csop")
-        link_hozzaadasa = st.checkbox("Rendelési link csatolása a végére", value=True, key="viber_link_csat")
-    with vc3:
-        alap_url = st.text_input(
-            "Alkalmazásod publikus címe (egyszer kell megadni):",
-            value=st.session_state.get("app_publikus_url", ""),
-            placeholder="https://te-appod.streamlit.app",
-            key="app_url_input"
+        beirt_nyitas = st.text_input(
+            "Nyitás / átvétel időpontja:",
+            value=str(nyitasi_ido),
+            key="viber_nyitas_input"
         )
-        st.session_state["app_publikus_url"] = alap_url.strip().rstrip("/")
+    with vc3:
+        app_url = st.text_input(
+            "Rendelési oldal alap webcíme (opcionális):",
+            value=st.session_state.get("sajat_app_url", ""),
+            placeholder="pl. https://te-appod.streamlit.app",
+            key="viber_app_url_input"
+        )
+        st.session_state["sajat_app_url"] = app_url.strip()
 
-    tetelek_lista = df_vegleges.to_dict(orient="records") if df_vegleges is not None and not df_vegleges.empty else []
+    tetelek_lista = []
+    if szerkesztett_df is not None and not szerkesztett_df.empty:
+        for _, r in szerkesztett_df.iterrows():
+            nev = str(r.get("Terméknév", "")).strip()
+            if not nev:
+                continue
 
-    if st.button("🌐 Kínálat feltöltése a vevői rendelési linkre", use_container_width=True, type="primary"):
-        if _kinalat_publikalas(tetelek_lista, eur_arfolyam, ron_arfolyam):
-            st.success("✅ A mai kínálat és árak frissültek a vevői rendelési linken!")
+            fix_ar = _biztos_int(r.get("Fix eladási ár", 0), 0)
+            szamolt_ar = _biztos_int(r.get("Eladási ár (Ft)", 0), 0)
+            brutto_huf = fix_ar if fix_ar > 0 else szamolt_ar
+            if brutto_huf <= 0:
+                continue
 
-    magyar_e = nyelv.startswith("🇭🇺")
-    sorok = []
-    if magyar_e:
-        sorok.append(f"🌸 FRISS KÍNÁLAT ({datetime.now(ZoneInfo('Europe/Budapest')).strftime('%m.%d.')}) 🌸")
-        if nyitasi_ido:
-            sorok.append(f"⏰ Nyitás / Átvétel: kb. {nyitasi_ido}-tól")
-        sorok.append("Áraink bruttó (27% ÁFÁ-s) forint árak:")
-    else:
-        sorok.append(f"🌸 FRESH FLOWERS & PLANTS ({datetime.now(ZoneInfo('Europe/Budapest')).strftime('%m.%d.')}) 🌸")
-        if nyitasi_ido:
-            sorok.append(f"⏰ Available from: ~{nyitasi_ido}")
-        sorok.append("0% VAT (EU Intracommunity) prices:")
+            netto_huf = int(round(brutto_huf / 1.27))
+            netto_ron = round(netto_huf / ron_arfolyam, 2) if ron_arfolyam > 0 else 0.0
+            kategoria = str(r.get("Kategória", "Egyéb")).strip() or "Egyéb"
 
-    sorok.append("")
+            egyseg = _biztos_float(r.get("Egység (Box)", 1), 1.0)
+            db_per_egys = _biztos_float(r.get("Db / Egység", 1), 1.0)
+            ossz_db = int(round(egyseg * db_per_egys))
 
-    feldolgozott = []
-    for t in tetelek_lista:
-        nev = str(t.get("Terméknév") or t.get("Termeknev") or t.get("termeknev") or "").strip()
-        if not nev:
-            continue
-        kat = str(t.get("Kategória") or t.get("Kategoria") or "Egyéb").strip()
-        try:
-            brutto_ft = int(round(float(t.get("Eladási ár (Ft)") or 0)))
-        except Exception:
-            brutto_ft = 0
-        if brutto_ft <= 0:
-            continue
-        netto_ft = int(round(brutto_ft / 1.27))
-        lei_ar = round(netto_ft / float(ron_arfolyam), 2) if float(ron_arfolyam) > 0 else 0.0
-        feldolgozott.append((kat, nev, brutto_ft, netto_ft, lei_ar))
+            tetelek_lista.append({
+                "termeknev": nev,
+                "kategoria": kategoria,
+                "brutto_huf": brutto_huf,
+                "netto_huf": netto_huf,
+                "netto_ron": netto_ron,
+                "keszlet_db": ossz_db
+            })
 
-    if kategoria_csoport:
-        aktualis_kat = None
-        for kat, nev, brutto_ft, netto_ft, lei_ar in sorted(feldolgozott, key=lambda x: (x[0], x[1])):
-            if kat != aktualis_kat:
-                if aktualis_kat is not None:
-                    sorok.append("")
-                sorok.append(f"🌿 {kat.upper()}:")
-                aktualis_kat = kat
-            if magyar_e:
-                sorok.append(f"• {nev} – {brutto_ft:,} Ft".replace(",", " "))
-            else:
-                sorok.append(f"• {nev} – {lei_ar:.2f} LEI ({netto_ft:,} Ft)".replace(",", " "))
-    else:
-        for _, nev, brutto_ft, netto_ft, lei_ar in feldolgozott:
-            if magyar_e:
-                sorok.append(f"• {nev} – {brutto_ft:,} Ft".replace(",", " "))
-            else:
-                sorok.append(f"• {nev} – {lei_ar:.2f} LEI ({netto_ft:,} Ft)".replace(",", " "))
-
-    if link_hozzaadasa and st.session_state.get("app_publikus_url"):
-        rendeles_link = f"{st.session_state['app_publikus_url']}/?rendeles=1"
-        sorok.append("")
-        if magyar_e:
-            sorok.append(f"🛒 Gyors rendelés és előrendelés itt:\n{rendeles_link}")
+    # Kínálat publikálása a vevői rendelési linkhez
+    if st.button("🌐 Kínálat feltöltése a vevői rendelési linkre (?rendeles=1)", use_container_width=True):
+        token, _ = github_adatok()
+        if not token:
+            st.error("❌ Nincs beállítva GitHub token a felhő mentéshez!")
+        elif not tetelek_lista:
+            st.warning("⚠️ Nincs feltölthető tétel a táblázatban!")
         else:
-            sorok.append(f"🛒 Quick order & pre-order link:\n{rendeles_link}")
+            csomag = {
+                "frissitve": datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M"),
+                "nyitasi_ido": beirt_nyitas,
+                "ron_arfolyam": ron_arfolyam,
+                "eur_arfolyam": eur_arfolyam,
+                "tetelek": tetelek_lista
+            }
+            if github_json_mentes("aktualis_kinalat.json", csomag, "Aktualis vevoi kinalat frissitese"):
+                st.success(f"✅ Sikeresen publikálva ({len(tetelek_lista)} tétel)! A vásárlók már látják a rendelési linken.")
 
-    vegso_szoveg = "\n".join(sorok)
+    # Viber szöveg összeállítása
+    ma_str = datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d.")
+    sorok = []
+    if "Magyar" in nyelv_mod:
+        sorok.append(f"🌸 FRISS ÁRUKÉSZLET – {ma_str} 🌸")
+        if beirt_nyitas:
+            sorok.append(f"🕒 Nyitás / átvétel: {beirt_nyitas}-tól")
+        sorok.append("💰 Az árak bruttó (27% ÁFÁ-s) forint árak:")
+        sorok.append("")
+        for t in tetelek_lista:
+            ar_str = f"{t['brutto_huf']:,}".replace(",", " ")
+            sorok.append(f"▪️ {t['termeknev']} – {ar_str} Ft")
+    else:
+        sorok.append(f"🌸 FRESH ARRIVALS / OFERTĂ FLORI – {ma_str} 🌸")
+        if beirt_nyitas:
+            sorok.append(f"🕒 Opening / Deschidere: {beirt_nyitas}")
+        sorok.append("💰 Prices are NET (0% EU VAT):")
+        sorok.append("")
+        for t in tetelek_lista:
+            huf_str = f"{t['netto_huf']:,}".replace(",", " ")
+            sorok.append(f"▪️ {t['termeknev']} – {t['netto_ron']:.2f} LEI ({huf_str} Ft)")
 
-    st.markdown("##### 📋 Viber üzenet (a doboz jobb felső sarkában lévő ikonnal másolható):")
-    st.code(vegso_szoveg, language=None)
+    tiszta_url = app_url.strip().rstrip("/")
+    if tiszta_url:
+        if "?rendeles=1" not in tiszta_url:
+            rendeles_link = f"{tiszta_url}/?rendeles=1"
+        else:
+            rendeles_link = tiszta_url
+        sorok.append("")
+        if "Magyar" in nyelv_mod:
+            sorok.append(f"🛒 Rendelés leadása itt: {rendeles_link}")
+        else:
+            sorok.append(f"🛒 Place your order / Comandă aici: {rendeles_link}")
 
-    st.link_button(
-        "🟣 Viber megnyitása",
-        "viber://chat",
-        use_container_width=True
-    )
+    viber_szoveg = "\n".join(sorok)
+
+    st.caption("📋 Kattints a szövegdoboz jobb felső sarkában lévő másolás ikonra, majd nyisd meg a Vibert:")
+    st.code(viber_szoveg, language=None)
+
+    st.link_button("🟣 Viber megnyitása", "viber://chat", use_container_width=True)
