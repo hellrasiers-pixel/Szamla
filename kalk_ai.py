@@ -18,30 +18,6 @@ def kerekitett_nyitasi_ido():
     perc = kerekitett_percek % 60
     return f"{ora:02d}:{perc:02d}"
 
-@st.cache_data(ttl=3600)
-def elerheto_gemini_modellek(api_kulcs):
-    alap_lista = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
-    try:
-        req = urllib.request.Request(API_ALAP, headers={"User-Agent": "Mozilla/5.0", "x-goog-api-key": api_kulcs.strip()})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        talalt = [
-            m.get("name", "").replace("models/", "")
-            for m in data.get("models", [])
-            if "generateContent" in m.get("supportedGenerationMethods", [])
-            and "flash" in m.get("name", "").lower()
-            and "audio" not in m.get("name", "").lower()
-            and "image" not in m.get("name", "").lower()
-            and "tts" not in m.get("name", "").lower()
-            and "1.5" not in m.get("name", "")
-            and "2.0" not in m.get("name", "")
-        ]
-        if talalt:
-            return sorted(talalt, key=lambda x: (1 if "lite" in x else 0, len(x)))
-    except Exception:
-        pass
-    return alap_lista
-
 def _feldolgoz_egy_kep(kep_bytes, kulcs, modellek, prompt):
     parts = [
         {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(kep_bytes).decode("utf-8")}},
@@ -50,15 +26,15 @@ def _feldolgoz_egy_kep(kep_bytes, kulcs, modellek, prompt):
     utolso_hiba = "Ismeretlen hiba"
     for modell in modellek:
         gen_config = {"responseMimeType": "application/json", "temperature": 0.1}
-        if "2.5" in modell or "3." in modell:
-            gen_config["thinkingConfig"] = {"thinkingBudget": 512}
+        if "3." in modell or "4-" in modell:
+            gen_config["thinkingConfig"] = {"thinkingBudget": 256}
 
         payload_bytes = json.dumps({"contents": [{"parts": parts}], "generationConfig": gen_config}).encode("utf-8")
         api_url = f"{API_ALAP}/{modell}:generateContent"
 
         try:
             req = urllib.request.Request(api_url, data=payload_bytes, headers={"Content-Type": "application/json", "x-goog-api-key": kulcs})
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 res_json = json.loads(resp.read().decode("utf-8"))
                 nyers = res_json["candidates"][0]["content"]["parts"][0]["text"]
                 tiszta = re.sub(r"^```json\s*|\s*```$", "", nyers.strip())
@@ -75,7 +51,7 @@ def _feldolgoz_egy_kep(kep_bytes, kulcs, modellek, prompt):
 
 def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
     kulcs = api_kulcs.strip()
-    modellek = elerheto_gemini_modellek(kulcs)
+    modellek = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"]
     prompt = """
     Elemezd a csatolt virág/növény számlát vagy kézzel írott jegyzetet!
     Nyerd ki belőle az ÖSSZES növény- vagy terméktételt egyetlen JSON tömbbe.
@@ -95,10 +71,10 @@ def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
     statusz_doboz = st.empty()
 
     for idx, kep_b in enumerate(img_bytes_lista, start=1):
-        statusz_doboz.info(f"🔍 {idx} / {osszes}. kép elemzése folyamatban... (Modell: {modellek[0]})")
+        statusz_doboz.info(f"🔍 {idx} / {osszes}. kép elemzése folyamatban...")
         tetelek = _feldolgoz_egy_kep(kep_b, kulcs, modellek, prompt)
         osszes_tetel.extend(tetelek)
-        statusz_doboz.success(f"✅ {idx} / {osszes} kép kész ({len(osszes_tetel)} tétel kiolvasva eddig)")
+        statusz_doboz.success(f"✅ {idx} / {osszes} kép kész ({len(osszes_tetel)} tétel kiolvasva)")
 
     statusz_doboz.empty()
     return json.dumps(osszes_tetel, ensure_ascii=False)
