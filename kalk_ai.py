@@ -1,6 +1,5 @@
 import streamlit as st
 import json
-import time
 import re
 import base64
 import urllib.request
@@ -67,7 +66,7 @@ def _feldolgoz_egy_kep(kep_bytes, kulcs, modellek, prompt):
                 return adat if isinstance(adat, list) else [adat]
         except urllib.error.HTTPError as he:
             err_body = he.read().decode("utf-8", errors="ignore") if he else ""
-            utolso_hiba = f"HTTP {he.code} ({modell}): {err_body[:120]}"
+            utolso_hiba = f"HTTP {he.code} ({modell}): {err_body[:150]}"
             continue
         except Exception as ex:
             utolso_hiba = f"{modell}: {str(ex)}"
@@ -93,13 +92,13 @@ def ai_szamla_beolvasas(img_bytes_lista, api_kulcs):
 
     osszes = len(img_bytes_lista)
     osszes_tetel = []
-    haladas_sav = st.progress(0, text=f"⏳ Indítás... (0 / {osszes} kép kész)")
+    statusz_doboz = st.empty()
 
     for idx, kep_b in enumerate(img_bytes_lista, start=1):
-        haladas_sav.progress((idx - 1) / osszes, text=f"🔍 {idx} / {osszes}. kép elemzése folyamatban...")
+        statusz_doboz.info(f"🔍 {idx} / {osszes}. kép elemzése folyamatban... (Modell: {modellek[0]})")
         tetelek = _feldolgoz_egy_kep(kep_b, kulcs, modellek, prompt)
         osszes_tetel.extend(tetelek)
-        haladas_sav.progress(idx / osszes, text=f"✅ {idx} / {osszes} kép kész ({len(osszes_tetel)} tétel eddig)")
+        statusz_doboz.success(f"✅ {idx} / {osszes} kép kész ({len(osszes_tetel)} tétel kiolvasva eddig)")
 
-    haladas_sav.empty()
+    statusz_doboz.empty()
     return json.dumps(osszes_tetel, ensure_ascii=False)
