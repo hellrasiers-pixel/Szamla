@@ -24,6 +24,7 @@ def merleg_felho_betoltes(honap_str):
         st.session_state[f"gh_sha_{_merleg_fajlnev(honap_str)}"] = sha
     st.session_state["merleg_hetek"] = adat.get("hetek", [0, 0, 0, 0, 0])
     st.session_state["merleg_kulfoldi_kezi_ft"] = int(adat.get("kulfoldi_kezi_ft", 0))
+    st.session_state["merleg_magyar_kezi_brutto_ft"] = int(adat.get("magyar_kezi_brutto_ft", 0))
     st.session_state["merleg_betoltott_honap"] = honap_str
 
 def merleg_felho_mentes(honap_str):
@@ -33,6 +34,7 @@ def merleg_felho_mentes(honap_str):
     adat = {
         "hetek": st.session_state.get("merleg_hetek", [0, 0, 0, 0, 0]),
         "kulfoldi_kezi_ft": int(st.session_state.get("merleg_kulfoldi_kezi_ft", 0)),
+        "magyar_kezi_brutto_ft": int(st.session_state.get("merleg_magyar_kezi_brutto_ft", 0)),
         "frissitve": datetime.now(ZoneInfo("Europe/Budapest")).strftime("%Y.%m.%d. %H:%M")
     }
     github_json_mentes(_merleg_fajlnev(honap_str), adat, f"Havi merleg es bolti bevetel ({honap_str})")
@@ -47,7 +49,7 @@ def torol_kimeno():
 
 def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
     st.subheader("🧾 Bejövő Számla Ellenőrző, Külföldi Költségek & Havi ÁFA Mérleg")
-    st.caption("Egyesíti a Számlázz.hu számlákat, a külföldi nettó beszerzéseket és a heti bolti bevételeket.")
+    st.caption("Egyesíti a Számlázz.hu számlákat, a külföldi nettó beszerzéseket, a tervezett magyar költségeket és a heti bolti bevételeket.")
 
     if "ell_bej_key" not in st.session_state:
         st.session_state["ell_bej_key"] = 0
@@ -173,16 +175,16 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
             st.button("🗑️ Kimenő törlése", key="del_ell_kim", on_click=torol_kimeno)
 
     st.divider()
-    st.markdown("#### 3️⃣ Külföldi nettó számlák & Heti bolti bruttó bevételek")
+    st.markdown("#### 3️⃣ Külföldi & Kézi Költségek, valamint Heti Bolti Bevételek")
     kc1, kc2 = st.columns(2)
 
     with kc1:
-        st.markdown("**🌍 Külföldi nettó beszerzések (0% ÁFA, költség)**")
+        st.markdown("**🌍 Külföldi nettó & Kézi magyar bruttó költségek**")
         felho_kulfoldi_ft = int(st.session_state.get("keszlet_kulfoldi_netto_ft", 0))
         st.info(f"☁️ Felhőből (Napi kalkulációból mentett) havi külföldi nettó: **{felho_kulfoldi_ft:,} Ft**".replace(",", " "))
 
         kezi_kulfoldi = st.number_input(
-            "További / kézi külföldi nettó számla összege (Ft):",
+            "További / kézi külföldi nettó számla összege (0% ÁFA, Ft):",
             min_value=0,
             value=int(st.session_state.get("merleg_kulfoldi_kezi_ft", 0)),
             step=1000,
@@ -190,6 +192,17 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         )
         st.session_state["merleg_kulfoldi_kezi_ft"] = kezi_kulfoldi
         osszes_kulfoldi_netto = felho_kulfoldi_ft + kezi_kulfoldi
+
+        kezi_magyar_brutto = st.number_input(
+            "Kézi / még várható magyar bruttó költség (27% ÁFÁ-s, Ft):",
+            min_value=0,
+            value=int(st.session_state.get("merleg_magyar_kezi_brutto_ft", 0)),
+            step=1000,
+            key=f"kezi_magyar_brutto_input_{valasztott_honap}"
+        )
+        st.session_state["merleg_magyar_kezi_brutto_ft"] = kezi_magyar_brutto
+        kezi_magyar_netto = int(round(kezi_magyar_brutto / 1.27))
+        kezi_magyar_afa = kezi_magyar_brutto - kezi_magyar_netto
 
     with kc2:
         st.markdown("**🏪 Heti bolti bruttó bevételek (27% ÁFÁ-s)**")
@@ -211,7 +224,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
                 uj_hetek.append(val)
         st.session_state["merleg_hetek"] = uj_hetek
 
-    if st.button("💾 Heti bolti bevételek és külföldi kézi összeg mentése felhőbe", use_container_width=True):
+    if st.button("💾 Heti bolti bevételek és kézi költségek mentése felhőbe", use_container_width=True):
         merleg_felho_mentes(valasztott_honap)
         st.toast("✅ Havi mérleg adatok elmentve a felhőbe!")
 
@@ -232,7 +245,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         magyar_noveny_netto = magyar_noveny_brutto = 0
         magyar_rezsi_netto = magyar_rezsi_brutto = 0
 
-    magyar_bejovo_afa = (magyar_noveny_brutto - magyar_noveny_netto) + (magyar_rezsi_brutto - magyar_rezsi_netto)
+    magyar_bejovo_afa = (magyar_noveny_brutto - magyar_noveny_netto) + (magyar_rezsi_brutto - magyar_rezsi_netto) + kezi_magyar_afa
 
     kim_adat = st.session_state.get("ellenorzo_kimeno_df")
     if isinstance(kim_adat, dict):
@@ -251,8 +264,8 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
     osszes_bevetel_brutto = kimeno_brutto + bolti_brutto
     fizetendo_kimeno_afa = osszes_bevetel_brutto - osszes_bevetel_netto
 
-    osszes_kiadas_netto = magyar_noveny_netto + magyar_rezsi_netto + osszes_kulfoldi_netto
-    osszes_kiadas_brutto = magyar_noveny_brutto + magyar_rezsi_brutto + osszes_kulfoldi_netto
+    osszes_kiadas_netto = magyar_noveny_netto + magyar_rezsi_netto + kezi_magyar_netto + osszes_kulfoldi_netto
+    osszes_kiadas_brutto = magyar_noveny_brutto + magyar_rezsi_brutto + kezi_magyar_brutto + osszes_kulfoldi_netto
 
     egyenleg_afa = fizetendo_kimeno_afa - magyar_bejovo_afa
     netto_eredmeny = osszes_bevetel_netto - osszes_kiadas_netto
@@ -268,6 +281,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         {"Tétel megnevezése": "➕ Bolti bruttó bevétel (1–5. hét)", "Nettó (Ft)": bolti_netto, "ÁFA (Ft)": bolti_brutto - bolti_netto, "Bruttó (Ft)": bolti_brutto},
         {"Tétel megnevezése": "➖ Magyar növény beszállítók", "Nettó (Ft)": -magyar_noveny_netto, "ÁFA (Ft)": -(magyar_noveny_brutto - magyar_noveny_netto), "Bruttó (Ft)": -magyar_noveny_brutto},
         {"Tétel megnevezése": "➖ Rezsi / Üzemanyag / Útdíj", "Nettó (Ft)": -magyar_rezsi_netto, "ÁFA (Ft)": -(magyar_rezsi_brutto - magyar_rezsi_netto), "Bruttó (Ft)": -magyar_rezsi_brutto},
+        {"Tétel megnevezése": "➖ Kézi / várható magyar költség (27% ÁFA)", "Nettó (Ft)": -kezi_magyar_netto, "ÁFA (Ft)": -kezi_magyar_afa, "Bruttó (Ft)": -kezi_magyar_brutto},
         {"Tétel megnevezése": "➖ Külföldi nettó számlák (0% ÁFA)", "Nettó (Ft)": -osszes_kulfoldi_netto, "ÁFA (Ft)": 0, "Bruttó (Ft)": -osszes_kulfoldi_netto},
     ])
     st.dataframe(ossz_tabla, use_container_width=True, hide_index=True)
