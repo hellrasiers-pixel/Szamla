@@ -5,11 +5,46 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from kategoria_seged import github_adatok, github_json_betoltes, github_json_mentes
 
-TELJES_SZAVAK = {"shell", "mol", "omv", "nav"}
-RESZ_SZOVEGEK = ["magyar közút", "útdíj", "telekom", "mega-truck", "könyvel", "bank", "biztosít", "posta"]
+TELJES_SZAVAK = {"shell", "mol", "omv", "nav", "mvm", "eon", "yettel", "vodafone", "one", "digi"}
+RESZ_SZOVEGEK = [
+    "magyar közút", "útdíj", "telekom", "mega-truck", "könyvel", "bank",
+    "biztosít", "posta", "vízmű", "csatorna", "hulladék", "gáz", "áram",
+    "számlázz", "kboss", "google", "facebook", "meta"
+]
+
+def _rezsi_szabalyok_betoltese():
+    if "sajat_rezsi_kiallitok" not in st.session_state:
+        st.session_state["sajat_rezsi_kiallitok"] = {}
+    if not st.session_state.get("github_rezsi_betoltve", False):
+        token, _ = github_adatok()
+        if token:
+            adat, sha = github_json_betoltes("rezsi_kiallitok.json")
+            if sha:
+                st.session_state["gh_sha_rezsi_kiallitok.json"] = sha
+            if isinstance(adat, dict):
+                st.session_state["sajat_rezsi_kiallitok"].update(adat)
+        st.session_state["github_rezsi_betoltve"] = True
+
+def _rezsi_szabalyok_mentese():
+    token, _ = github_adatok()
+    if not token:
+        return
+    github_json_mentes(
+        "rezsi_kiallitok.json",
+        st.session_state.get("sajat_rezsi_kiallitok", {}),
+        "Sajat rezsi kiallito szabalyok frissitese"
+    )
 
 def rezsi_szamla_e(kiallito):
-    nev = kiallito.lower()
+    _rezsi_szabalyok_betoltese()
+    nev = str(kiallito).strip().lower()
+    if not nev:
+        return False
+
+    sajat = st.session_state.get("sajat_rezsi_kiallitok", {})
+    if nev in sajat:
+        return bool(sajat[nev])
+
     if any(r in nev for r in RESZ_SZOVEGEK):
         return True
     szavak = set(re.split(r"[^a-z0-9áéíóöőúüű]+", nev))
@@ -93,6 +128,7 @@ def torol_kimeno():
     st.session_state["ell_kim_key"] = st.session_state.get("ell_kim_key", 0) + 1
 
 def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
+    _rezsi_szabalyok_betoltese()
     st.subheader("🧾 Bejövő Számla Ellenőrző, Külföldi Költségek & Havi ÁFA Mérleg")
     st.caption("Egyesíti a Számlázz.hu számlákat, a külföldi nettó beszerzéseket, a tervezett magyar költségeket és a heti bolti bevételeket.")
 
@@ -120,6 +156,7 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         if st.button("🔄 Havi mérleg és készlet betöltése felhőből", use_container_width=True):
             st.session_state["merleg_betoltott_honap"] = None
             st.session_state["keszlet_betoltott_honap"] = None
+            st.session_state["github_rezsi_betoltve"] = False
             st.rerun()
 
     token, _ = github_adatok()
@@ -296,6 +333,9 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
 
     df_b_ell = st.session_state.get("ellenorzo_bejovo_df")
     if df_b_ell is not None:
+        df_b_ell["Típus"] = df_b_ell["Kiállító"].apply(
+            lambda k: "Rezsi / Üzemanyag / Útdíj" if rezsi_szamla_e(k) else "Növény beszállító"
+        )
         noveny_df = df_b_ell[df_b_ell["Típus"] == "Növény beszállító"].copy()
         rezsi_df = df_b_ell[df_b_ell["Típus"] != "Növény beszállító"].copy()
         magyar_noveny_netto = int(noveny_df["Nettó (Ft)"].sum())
@@ -357,43 +397,70 @@ def megjelenit_ellenorzo(szamra_konvertal, tabla_beolvasas_biztosan):
         hide_index=True
     )
 
-    if not noveny_df.empty:
+    if df_b_ell is not None and not df_b_ell.empty:
         st.divider()
         st.markdown("#### 🌿 Pipálható Magyar Növényszámla Ellenőrzőlista")
-        noveny_df["Feldolgozva"] = noveny_df["Számlaszám"].map(lambda s: st.session_state["pipalt_szamlak"].get(s, False))
 
-        szerk_ell = st.data_editor(
-            noveny_df,
-            use_container_width=True,
-            hide_index=True,
-            disabled=["Dátum", "Számlaszám", "Kiállító", "Típus", "Nettó (Ft)", "Bruttó (Ft)"],
-            column_config={
-                "Nettó (Ft)": st.column_config.NumberColumn("Nettó (Ft)", format="localized"),
-                "Bruttó (Ft)": st.column_config.NumberColumn("Bruttó (Ft)", format="localized"),
-            },
-            key="ell_editor"
-        )
-        valtozott_pipa = False
-        for _, r in szerk_ell.iterrows():
-            szam = r["Számlaszám"]
-            uj_allapot = bool(r["Feldolgozva"])
-            if st.session_state["pipalt_szamlak"].get(szam, False) != uj_allapot:
-                st.session_state["pipalt_szamlak"][szam] = uj_allapot
-                valtozott_pipa = True
+        # Kézi átsoroló felület (megjegyzi a felhőben a kiállítót)
+        with st.expander("⚙️ Kiállító átsorolása (Növény beszállító ⇄ Rezsi / Üzemanyag / Útdíj)"):
+            osszes_kiallito = sorted(df_b_ell["Kiállító"].dropna().unique().tolist())
+            rc1, rc2, rc3 = st.columns([2, 2, 1])
+            with rc1:
+                val_kiall = st.selectbox("Válassz kiállítót:", osszes_kiallito, key="rezsi_atsorol_kiall")
+            with rc2:
+                akt_rezsi_e = rezsi_szamla_e(val_kiall)
+                alap_idx = 1 if akt_rezsi_e else 0
+                uj_kat = st.radio(
+                    "Besorolás:",
+                    ["Növény beszállító", "Rezsi / Üzemanyag / Útdíj"],
+                    index=alap_idx,
+                    horizontal=True,
+                    key=f"rezsi_radio_{val_kiall}"
+                )
+            with rc3:
+                st.write("")
+                st.write("")
+                if st.button("💾 Megjegyzés", use_container_width=True, key="rezsi_ment_btn"):
+                    st.session_state["sajat_rezsi_kiallitok"][val_kiall.strip().lower()] = (uj_kat == "Rezsi / Üzemanyag / Útdíj")
+                    _rezsi_szabalyok_mentese()
+                    st.toast(f"✅ Megjegyezve: {val_kiall} ➔ {uj_kat}")
+                    st.rerun()
 
-        if valtozott_pipa:
-            from kategoria_seged import github_pipalt_mentes
-            github_pipalt_mentes(st.session_state["pipalt_szamlak"])
+        if not noveny_df.empty:
+            noveny_df["Feldolgozva"] = noveny_df["Számlaszám"].map(lambda s: st.session_state["pipalt_szamlak"].get(s, False))
 
-        st.session_state["ellenorzo_bejovo_df"].loc[noveny_df.index, "Feldolgozva"] = szerk_ell["Feldolgozva"]
-
-    if len(rezsi_df) > 0:
-        with st.expander(f"⛽ Kiszűrt rezsi / üzemanyag / útdíj számlák megtekintése ({len(rezsi_df)} db)"):
-            st.dataframe(
-                rezsi_df.drop(columns=["Feldolgozva"]).style.format({
-                    "Nettó (Ft)": _formaz_egesz,
-                    "Bruttó (Ft)": _formaz_egesz,
-                }),
+            szerk_ell = st.data_editor(
+                noveny_df,
                 use_container_width=True,
-                hide_index=True
+                hide_index=True,
+                disabled=["Dátum", "Számlaszám", "Kiállító", "Típus", "Nettó (Ft)", "Bruttó (Ft)"],
+                column_config={
+                    "Nettó (Ft)": st.column_config.NumberColumn("Nettó (Ft)", format="localized"),
+                    "Bruttó (Ft)": st.column_config.NumberColumn("Bruttó (Ft)", format="localized"),
+                },
+                key="ell_editor"
             )
+            valtozott_pipa = False
+            for _, r in szerk_ell.iterrows():
+                szam = r["Számlaszám"]
+                uj_allapot = bool(r["Feldolgozva"])
+                if st.session_state["pipalt_szamlak"].get(szam, False) != uj_allapot:
+                    st.session_state["pipalt_szamlak"][szam] = uj_allapot
+                    valtozott_pipa = True
+
+            if valtozott_pipa:
+                from kategoria_seged import github_pipalt_mentes
+                github_pipalt_mentes(st.session_state["pipalt_szamlak"])
+
+            st.session_state["ellenorzo_bejovo_df"].loc[noveny_df.index, "Feldolgozva"] = szerk_ell["Feldolgozva"]
+
+        if len(rezsi_df) > 0:
+            with st.expander(f"⛽ Kiszűrt rezsi / üzemanyag / útdíj számlák megtekintése ({len(rezsi_df)} db)"):
+                st.dataframe(
+                    rezsi_df.drop(columns=["Feldolgozva"]).style.format({
+                        "Nettó (Ft)": _formaz_egesz,
+                        "Bruttó (Ft)": _formaz_egesz,
+                    }),
+                    use_container_width=True,
+                    hide_index=True
+                )
