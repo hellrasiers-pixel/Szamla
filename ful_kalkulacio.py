@@ -27,7 +27,7 @@ def uj_lista_inditasa():
     st.session_state["banki_dij_ft"] = 0
     st.session_state["xls_uploader_key"] = st.session_state.get("xls_uploader_key", 0) + 1
     st.session_state["foto_uploader_key"] = st.session_state.get("foto_uploader_key", 0) + 1
-    for k in ["fo_eur_txt", "kalk_sajat_eur", "utolso_oldalsav_eur", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df", "editor_alap_kulcs"]:
+    for k in ["kalk_kezi_eur", "utolso_oldalsav_eur_figyelt", "szkt_ft_uj", "korabbi_kategoria_df", "extra_tr_eur", "editor_alap_df", "editor_alap_kulcs"]:
         st.session_state.pop(k, None)
 
 def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_konvertal, banki_dij_szazalek=0.60, havi_fix_szazalek=1.50):
@@ -229,35 +229,30 @@ def megjelenit_kalkulacio(api_key, eur_arfolyam, kategoria_felismeres, szamra_ko
         st.subheader("2️⃣ EUR árfolyam, szállítási költség és banki díj")
         c1, c2, c3 = st.columns(3)
         with c1:
-            # Ha az oldalsáv változott, vagy még nincs beállítva, az oldalsáv élő árfolyamát vesszük át
-            if st.session_state.get("utolso_oldalsav_eur") != float(eur_arfolyam) or "kalk_sajat_eur" not in st.session_state:
-                st.session_state["kalk_sajat_eur"] = float(eur_arfolyam)
-                st.session_state["utolso_oldalsav_eur"] = float(eur_arfolyam)
-                st.session_state["fo_eur_txt"] = f"{float(eur_arfolyam):.2f}"
+            # Ha az oldalsávos árfolyam megváltozott (vagy frissítettük), töröljük a középső kézi felülírást
+            if st.session_state.get("utolso_oldalsav_eur_figyelt") != float(eur_arfolyam):
+                st.session_state["utolso_oldalsav_eur_figyelt"] = float(eur_arfolyam)
+                st.session_state.pop("kalk_kezi_eur", None)
 
-            if "fo_eur_txt" not in st.session_state:
-                st.session_state["fo_eur_txt"] = f"{float(st.session_state['kalk_sajat_eur']):.2f}"
+            alap_kozep_eur = float(st.session_state.get("kalk_kezi_eur", eur_arfolyam))
+            if alap_kozep_eur < 250.0:
+                alap_kozep_eur = float(eur_arfolyam)
 
-            def _eur_szoveg_valtozott():
-                nyers = str(st.session_state.get("fo_eur_txt", "")).strip().replace(",", ".")
-                tisztitott = re.sub(r"[^\d.]", "", nyers)
-                try:
-                    val = float(tisztitott) if tisztitott else float(eur_arfolyam)
-                except ValueError:
-                    val = float(eur_arfolyam)
-                if val < 150.0 or val > 1000.0:
-                    val = float(eur_arfolyam)
-                st.session_state["kalk_sajat_eur"] = val
-                st.session_state["fo_eur_txt"] = f"{val:.2f}"
+            # Nem használunk állandó key-t, hanem dinamikus kulcsot az értékből: így fülváltáskor SOHA nem esik vissza 100-ra!
+            ver = st.session_state.get("eur_frissites_szamlalo", 0)
+            uj_kozep_eur = st.number_input(
+                "Alkalmazott EUR árfolyam (Ft):",
+                min_value=250.0,
+                max_value=1000.0,
+                value=alap_kozep_eur,
+                step=0.5,
+                key=f"kozep_eur_din_{ver}_{alap_kozep_eur:.2f}"
+            )
+            if abs(float(uj_kozep_eur) - alap_kozep_eur) > 0.001:
+                st.session_state["kalk_kezi_eur"] = float(uj_kozep_eur)
+                st.rerun()
 
-            eur_str = st.text_input("Alkalmazott EUR árfolyam (Ft):", key="fo_eur_txt", on_change=_eur_szoveg_valtozott)
-            try:
-                aktiv_eur = float(re.sub(r"[^\d.]", "", str(eur_str).replace(",", ".")))
-            except ValueError:
-                aktiv_eur = float(st.session_state["kalk_sajat_eur"])
-            if aktiv_eur < 150.0 or aktiv_eur > 1000.0:
-                aktiv_eur = float(eur_arfolyam)
-            st.session_state["kalk_sajat_eur"] = aktiv_eur
+            aktiv_eur = float(uj_kozep_eur)
 
             extra_transport_eur = st.number_input("Kézi szállítás hozzáadása (EUR):", min_value=0.0, value=0.0, step=10.0, key="extra_tr_eur")
             osszes_tr_eur = st.session_state.get("transport_eur_osszeg", 0.0) + extra_transport_eur
